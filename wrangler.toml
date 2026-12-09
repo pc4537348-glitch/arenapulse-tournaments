@@ -1,0 +1,27 @@
+name = "arenapulse-tournaments"
+main = "src/index.js"
+compatibility_date = "2025-01-15"
+
+# Serves the PWA frontend directly from ./public on Cloudflare Workers
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Replace database_id after running: npx wrangler d1 create arenapulse-db
+[[d1_databases]]
+binding = "DB"
+database_name = "arenapulse-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Durable Object for atomic slot locking & live Room ID/Password updates
+[[durable_objects.bindings]]
+name = "LOBBY_DO"
+class_name = "TournamentLobby"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TournamentLobby"]
+
+[vars]
+DEFAULT_COMMISSION_PCT = "15"
+MIN_WITHDRAW_INR = "100"

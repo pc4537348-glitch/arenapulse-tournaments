@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f19" />
+  <title>ArenaPulse — Free Fire & BGMI Tournaments</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/icons/icon-192.png" alt="ArenaPulse" class="brand-logo" />
+      <div>
+        <h1>ArenaPulse</h1>
+        <span class="subtitle">Esports Arena</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="walletBtn" class="pill-btn">
+        <span>💰</span>
+        <span id="walletTotal">₹0</span>
+      </button>
+      <button id="loginBtn" class="pill-btn accent">Login</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero-banner">
+      <div class="hero-badge">🎁 NEW PLAYER OFFER</div>
+      <h2>1st Tournament Entry: <span class="neon-gold">₹0 FREE</span></h2>
+      <p>Play your first Free Fire or BGMI match free. Unlock paid rounds & win instant UPI cashouts!</p>
+      <div class="hero-stats">
+        <div><strong>15%</strong><span>Platform Fee</span></div>
+        <div><strong>Instant</strong><span>UPI Payout</span></div>
+        <div><strong>100%</strong><span>Skill Based</span></div>
+      </div>
+    </section>
+
+    <div class="filter-tabs" id="gameFilters">
+      <button class="tab active" data-game="ALL">All Games</button>
+      <button class="tab" data-game="Free Fire">Free Fire</button>
+      <button class="tab" data-game="BGMI">BGMI</button>
+      <button class="tab" data-game="CODM">CODM</button>
+    </div>
+
+    <section id="tournamentList" class="tournament-grid"></section>
+
+    <section class="admin-card">
+      <div class="admin-head">
+        <h3>⚡ Commission & Settlement Simulator</h3>
+        <span class="badge-muted">Developer View</span>
+      </div>
+      <p>Test how the app automatically deducts your platform commission after a tournament ends:</p>
+      <div class="admin-row">
+        <select id="settleSelect"></select>
+        <button id="settleBtn" class="btn-primary">Settle & Take Commission</button>
+      </div>
+      <div id="settleOutput" class="settle-result hidden"></div>
+    </section>
+  </main>
+
+  <!-- Join Tournament Modal -->
+  <div id="joinModal" class="modal hidden">
+    <div class="modal-box">
+      <h3 id="joinTitle">Join Tournament</h3>
+      <p id="joinMeta" class="muted"></p>
+      <label>In-Game UID (Free Fire / BGMI ID)</label>
+      <input id="gameUidInput" type="text" placeholder="e.g. 5129483721" />
+      <div class="modal-actions">
+        <button id="cancelJoinBtn" class="btn-ghost">Cancel</button>
+        <button id="confirmJoinBtn" class="btn-primary">Confirm Entry</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login Modal -->
+  <div id="loginModal" class="modal hidden">
+    <div class="modal-box">
+      <h3>Player Login (OTP)</h3>
+      <p class="muted">1st match is ₹0 free per phone & device.</p>
+      <label>Phone Number</label>
+      <input id="phoneInput" type="tel" maxlength="10" placeholder="10-digit mobile number" />
+      <label>Gamer Tag</label>
+      <input id="usernameInput" type="text" placeholder="e.g. ShadowSlayer" />
+      <div class="modal-actions">
+        <button id="cancelLoginBtn" class="btn-ghost">Close</button>
+        <button id="confirmLoginBtn" class="btn-primary">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wallet Modal -->
+  <div id="walletModal" class="modal hidden">
+    <div class="modal-box">
+      <h3>My Wallet</h3>
+      <div class="wallet-cards">
+        <div class="w-card">
+          <span>Deposit Balance</span>
+          <strong id="depBal">₹0</strong>
+        </div>
+        <div class="w-card win">
+          <span>Winning Balance</span>
+          <strong id="winBal">₹0</strong>
+        </div>
+      </div>
+      <div class="wallet-form">
+        <label>Add Cash (UPI)</label>
+        <div class="inline-group">
+          <input id="depositAmt" type="number" value="100" min="10" />
+          <button id="depositBtn" class="btn-primary">Add ₹</button>
+        </div>
+      </div>
+      <div class="wallet-form">
+        <label>Withdraw Winnings (Min ₹100)</label>
+        <input id="upiInput" type="text" placeholder="yourname@okaxis" />
+        <div class="inline-group">
+          <input id="withdrawAmt" type="number" value="100" min="100" />
+          <button id="withdrawBtn" class="btn-ghost">Withdraw</button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="closeWalletBtn" class="btn-ghost">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
