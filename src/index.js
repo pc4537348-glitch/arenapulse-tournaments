@@ -177,6 +177,22 @@ export default {
             return err("Unauthorized: Invalid or missing Admin Secret Key", 401);
           }
 
+          if (url.pathname === "/api/admin/players" && request.method === "GET") {
+            const tid = Number(url.searchParams.get("tournament_id"));
+            if (!tid) return err("tournament_id required");
+            const { results } = await env.DB.prepare(
+              "SELECT r.id, r.game, r.game_uid, r.created_at, u.username, u.phone AS email, u.free_match_used AS wins FROM registrations r JOIN users u ON r.user_id = u.id WHERE r.tournament_id = ? ORDER BY r.id DESC"
+            ).bind(tid).all();
+            return ok({ ok: true, players: results });
+          }
+
+          if (url.pathname === "/api/admin/users" && request.method === "GET") {
+            const { results } = await env.DB.prepare(
+              "SELECT id, username, phone AS email, free_match_used AS wins, winning_balance AS rewards, created_at FROM users ORDER BY id DESC LIMIT 200"
+            ).all();
+            return ok({ ok: true, users: results });
+          }
+
           if (url.pathname === "/api/admin/verify" && request.method === "GET") {
             const { results } = await env.DB.prepare(
               "SELECT id, title, game, mode, 0 AS entry_fee, prize_pool, 0 AS commission_pct, max_slots, filled_slots, starts_at, room_id, room_password, status FROM tournaments ORDER BY id DESC"

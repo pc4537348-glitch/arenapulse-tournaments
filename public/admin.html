@@ -15,6 +15,10 @@
     .room-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; }
     .status-pill { font-size: 0.72rem; padding: 3px 8px; border-radius: 999px; background: rgba(0,229,255,0.12); color: var(--cyan); text-transform: uppercase; font-weight: 700; }
     .btn-danger { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.45); padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
+    .players-box { margin-top: 10px; padding: 10px; border-radius: 12px; background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+    .player-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); font-size: 0.85rem; }
+    .player-row strong { display: block; color: #f8fafc; }
+    .player-row span { font-size: 0.76rem; color: #94a3b8; word-break: break-all; }
     @media (max-width: 540px) { .grid-2, .room-row { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -33,7 +37,7 @@
   <main class="admin-wrap">
     <section id="authGate" class="panel-box">
       <h3>🔐 Admin Authentication</h3>
-      <p class="muted">Enter your Cloudflare <code>ADMIN_SECRET</code> key to manage free tournaments and Room IDs.</p>
+      <p class="muted">Enter your Cloudflare <code>ADMIN_SECRET</code> key to manage free tournaments and view players.</p>
       <input id="adminKeyInput" type="password" placeholder="Enter Admin Secret Key" />
       <button id="unlockBtn" class="btn-primary">Unlock Admin Panel</button>
     </section>
@@ -75,6 +79,15 @@
         <h3>🎮 Manage Tournaments &amp; Room IDs</h3>
         <div id="adminList" style="display:flex; flex-direction:column; gap:12px;"></div>
       </section>
+
+      <section class="panel-box">
+        <div class="admin-head">
+          <h3>👥 Registered Players (<span id="userCount">0</span>)</h3>
+          <button id="refreshUsersBtn" class="btn-ghost" style="padding:5px 10px; font-size:0.78rem;">Refresh</button>
+        </div>
+        <input id="userSearch" type="text" placeholder="Search by gamer tag or email..." />
+        <div id="usersList" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </section>
     </div>
   </main>
 
@@ -82,6 +95,7 @@
 
   <script>
     let adminKey = sessionStorage.getItem("ap_admin_key") || "";
+    let allUsers = [];
 
     function toast(msg) {
       const el = document.getElementById("toast");
@@ -114,6 +128,39 @@
       document.getElementById("authGate").classList.add("hidden");
       document.getElementById("adminDash").classList.remove("hidden");
       renderAdminTournaments(data.tournaments || []);
+      loadUsers();
+    }
+
+    async function loadUsers() {
+      const data = await api("/api/admin/users");
+      if (!data.ok) return;
+      allUsers = data.users || [];
+      document.getElementById("userCount").textContent = String(allUsers.length);
+      renderUsers();
+    }
+
+    function renderUsers() {
+      const q = (document.getElementById("userSearch").value || "").trim().toLowerCase();
+      const filtered = q
+        ? allUsers.filter((u) => (u.username || "").toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q))
+        : allUsers;
+      const box = document.getElementById("usersList");
+      if (!filtered.length) {
+        box.innerHTML = `<p class="muted">No matching players found.</p>`;
+        return;
+      }
+      box.innerHTML = filtered.map((u) => `
+        <div class="player-row">
+          <div>
+            <strong>${u.username}</strong>
+            <span>${u.email}</span>
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <strong>🏆 ${u.wins || 0} Wins</strong>
+            <span>₹${u.rewards || 0}</span>
+          </div>
+        </div>
+      `).join("");
     }
 
     function renderAdminTournaments(items) {
@@ -142,9 +189,46 @@
             <button class="btn-ghost" onclick="settleMatch(${t.id})">Declare Winner</button>
             <button class="btn-danger" onclick="deleteTourney(${t.id})">Delete</button>
           </div>
+          <div style="margin-top:10px;">
+            <button class="btn-ghost" style="width:100%;" onclick="togglePlayers(${t.id})">👥 View Joined Players (${t.filled_slots})</button>
+            <div id="players-${t.id}" class="players-box hidden"></div>
+          </div>
         </div>
       `).join("");
     }
+
+    window.togglePlayers = async (id) => {
+      const box = document.getElementById(`players-${id}`);
+      if (!box.classList.contains("hidden")) {
+        box.classList.add("hidden");
+        return;
+      }
+      box.innerHTML = `<span class="muted">Loading players...</span>`;
+      box.classList.remove("hidden");
+      const data = await api(`/api/admin/players?tournament_id=${id}`);
+      if (!data.ok) {
+        box.innerHTML = `<span class="muted">${data.error || "Failed to load"}</span>`;
+        return;
+      }
+      if (!data.players.length) {
+        box.innerHTML = `<span class="muted">No players joined yet.</span>`;
+        return;
+      }
+      box.innerHTML = data.players.map((p, idx) => `
+        <div class="player-row">
+          <div>
+            <strong>#${idx + 1} ${p.username} • UID: ${p.game_uid}</strong>
+            <span>${p.email}</span>
+          </div>
+          <button class="btn-ghost" style="padding:5px 10px; font-size:0.75rem; flex-shrink:0;" onclick="pickWinner(${id}, '${p.email.replace(/'/g, "\'")}')">Pick Winner</button>
+        </div>
+      `).join("");
+    };
+
+    window.pickWinner = (tid, email) => {
+      document.getElementById(`win-${tid}`).value = email;
+      toast("Winner email filled! Tap Declare Winner.");
+    };
 
     window.saveRoom = async (id) => {
       const room_id = document.getElementById(`rid-${id}`).value.trim();
@@ -204,6 +288,9 @@
       document.getElementById("tTitle").value = "";
       loadAdminData();
     };
+
+    document.getElementById("userSearch").addEventListener("input", renderUsers);
+    document.getElementById("refreshUsersBtn").onclick = loadUsers;
 
     if (adminKey) loadAdminData();
   </script>
