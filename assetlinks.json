@@ -1,8 +1,0 @@
-[{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "dev.workers.pc4537348.arenapulse_tournaments.twa",
-        "sha256_cert_fingerprints": ["DA:1C:3B:C5:CA:2F:16:82:A3:DF:94:AE:DD:7E:93:3C:AB:E3:56:48:17:F6:41:D6:2D:39:F7:C7:89:B0:06:7D"]
-      }
-    }]
