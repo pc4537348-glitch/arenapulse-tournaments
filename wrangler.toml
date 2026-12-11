@@ -7,10 +7,10 @@ compatibility_date = "2025-01-15"
 directory = "./public"
 binding = "ASSETS"
 
-# Replace database_id after running: npx wrangler d1 create arenapulse-db
+# Replace database_id after running: npx wrangler d1 create arenaplus-db
 [[d1_databases]]
 binding = "DB"
-database_name = "arenapulse-db"
+database_name = "arenaplus-db"
 database_id = "e5bbf735-2e0b-41dd-9258-8698c15d3c53"
 
 # Durable Object for atomic slot locking & live Room ID/Password updates
