@@ -59,7 +59,7 @@
         </div>
         <div class="grid-2">
           <div>
-            <label class="muted">Entry Fee (₹) — 0 for Free</label>
+            <label class="muted">Entry Fee (₹)</label>
             <input id="tFee" type="number" value="50" min="0" />
           </div>
           <div>
@@ -78,10 +78,6 @@
           </div>
         </div>
         <input id="tStarts" type="text" placeholder="Start Time (e.g. Today, 9:30 PM IST)" />
-        <label style="display:flex; align-items:center; gap:8px; font-size:0.86rem;">
-          <input id="tFreeWelcome" type="checkbox" style="width:auto;" />
-          New Player ₹0 Welcome Match
-        </label>
         <button id="createBtn" class="btn-primary">Create Tournament</button>
       </section>
 
@@ -175,7 +171,8 @@
       if (!winner_phone) return toast("Enter winner's Email or Phone");
       const res = await api("/api/admin/settle", "POST", { tournament_id: id, winner_phone });
       if (!res.ok) return toast(res.error);
-      toast(`Settled! Commission: ₹${res.commission_taken}, Winner Paid: ₹${res.winner_payout}`);
+      const promoNote = res.zero_commission_promo ? " (0% Promo Applied)" : "";
+      toast(`Settled! Commission: ₹${res.commission_taken}${promoNote}, Winner Paid: ₹${res.winner_payout}`);
       loadAdminData();
     };
 
@@ -210,8 +207,7 @@
         prize_pool: Number(document.getElementById("tPool").value),
         commission_pct: Number(document.getElementById("tComm").value),
         max_slots: Number(document.getElementById("tSlots").value),
-        starts_at: document.getElementById("tStarts").value.trim(),
-        is_welcome_free: document.getElementById("tFreeWelcome").checked
+        starts_at: document.getElementById("tStarts").value.trim()
       };
       const res = await api("/api/admin/tournaments", "POST", payload);
       if (!res.ok) return toast(res.error);

@@ -83,7 +83,7 @@ export default {
 
         if (url.pathname === "/api/tournaments" && request.method === "GET") {
           const { results } = await env.DB.prepare(
-            "SELECT id, title, game, mode, entry_fee, is_welcome_free, prize_pool, commission_pct, max_slots, filled_slots, starts_at, status, CASE WHEN room_id IS NOT NULL AND room_id != '' THEN 1 ELSE 0 END AS room_ready FROM tournaments ORDER BY id DESC"
+            "SELECT id, title, game, mode, entry_fee, prize_pool, commission_pct, max_slots, filled_slots, starts_at, status, CASE WHEN room_id IS NOT NULL AND room_id != '' THEN 1 ELSE 0 END AS room_ready FROM tournaments ORDER BY id DESC"
           ).all();
           return ok({ ok: true, tournaments: results });
         }
@@ -123,15 +123,16 @@ export default {
 
           let user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(accountKey).first();
           if (!user) {
+            // Re-use free_match_used column as zero-commission match counter (0, 1 = 0% fee; >= 2 = normal fee)
             const fpUser = device_fp
-              ? await env.DB.prepare("SELECT id FROM users WHERE device_fp = ? AND free_match_used = 1").bind(device_fp).first()
+              ? await env.DB.prepare("SELECT id FROM users WHERE device_fp = ? AND free_match_used >= 2").bind(device_fp).first()
               : null;
-            const freeUsed = fpUser ? 1 : 0;
+            const startUsed = fpUser ? 2 : 0;
             const fallbackName = displayName || accountKey.split("@")[0] || "Player";
 
             await env.DB.prepare(
-              "INSERT INTO users (phone, username, device_fp, free_match_used, deposit_balance, winning_balance) VALUES (?, ?, ?, ?, 100, 0)"
-            ).bind(accountKey, fallbackName, device_fp || "", freeUsed).run();
+              "INSERT INTO users (phone, username, device_fp, free_match_used, deposit_balance, winning_balance) VALUES (?, ?, ?, ?, 0, 0)"
+            ).bind(accountKey, fallbackName, device_fp || "", startUsed).run();
 
             user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(accountKey).first();
           }
@@ -149,19 +150,7 @@ export default {
           const tourney = await env.DB.prepare("SELECT * FROM tournaments WHERE id = ?").bind(tournament_id).first();
           if (!user || !tourney) return err("User or tournament not found", 404);
 
-          if (tourney.is_welcome_free === 1) {
-            if (user.free_match_used === 1) {
-              return err("Free ₹0 welcome match already used on this account!", 403);
-            }
-            const uidFreeUsed = await env.DB.prepare(
-              "SELECT id FROM registrations WHERE game = ? AND game_uid = ? AND paid_amount = 0"
-            ).bind(tourney.game, cleanUid).first();
-            if (uidFreeUsed) {
-              return err(`This ${tourney.game} UID (${cleanUid}) has already claimed a ₹0 welcome match!`, 403);
-            }
-          }
-
-          const payable = tourney.is_welcome_free === 1 ? 0 : tourney.entry_fee;
+          const payable = Number(tourney.entry_fee || 0);
           if (user.deposit_balance < payable) {
             return err(`Insufficient deposit balance. Need ₹${payable}`, 402);
           }
@@ -185,10 +174,6 @@ export default {
             await env.DB.prepare(
               "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'entry_fee', ?, ?)"
             ).bind(user.id, -payable, `Joined ${tourney.title}`).run();
-          }
-
-          if (tourney.is_welcome_free === 1) {
-            await env.DB.prepare("UPDATE users SET free_match_used = 1 WHERE id = ?").bind(user.id).run();
           }
 
           await env.DB.prepare("UPDATE tournaments SET filled_slots = ? WHERE id = ?")
@@ -237,24 +222,24 @@ export default {
 
           if (url.pathname === "/api/admin/verify" && request.method === "GET") {
             const { results } = await env.DB.prepare(
-              "SELECT id, title, game, mode, entry_fee, is_welcome_free, prize_pool, commission_pct, max_slots, filled_slots, starts_at, room_id, room_password, status FROM tournaments ORDER BY id DESC"
+              "SELECT id, title, game, mode, entry_fee, prize_pool, commission_pct, max_slots, filled_slots, starts_at, room_id, room_password, status FROM tournaments ORDER BY id DESC"
             ).all();
             return ok({ ok: true, tournaments: results });
           }
 
           if (url.pathname === "/api/admin/tournaments" && request.method === "POST") {
-            const { title, game, mode, entry_fee, is_welcome_free, prize_pool, commission_pct, max_slots, starts_at } = await request.json();
+            const { title, game, mode, entry_fee, prize_pool, commission_pct, max_slots, starts_at } = await request.json();
             if (!title || !game || !mode || !starts_at) {
               return err("title, game, mode, and starts_at are required");
             }
-            const fee = is_welcome_free ? 0 : Number(entry_fee || 0);
+            const fee = Number(entry_fee || 0);
             const pool = Number(prize_pool || 0);
             const comm = Number(commission_pct ?? env.DEFAULT_COMMISSION_PCT ?? 15);
             const slots = Number(max_slots || 48);
 
             await env.DB.prepare(
-              "INSERT INTO tournaments (title, game, mode, entry_fee, is_welcome_free, prize_pool, commission_pct, max_slots, filled_slots, starts_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'upcoming')"
-            ).bind(title.trim(), game, mode, fee, is_welcome_free ? 1 : 0, pool, comm, slots, starts_at.trim()).run();
+              "INSERT INTO tournaments (title, game, mode, entry_fee, is_welcome_free, prize_pool, commission_pct, max_slots, filled_slots, starts_at, status) VALUES (?, ?, ?, ?, 0, ?, ?, ?, 0, ?, 'upcoming')"
+            ).bind(title.trim(), game, mode, fee, pool, comm, slots, starts_at.trim()).run();
 
             return ok({ ok: true, message: "Tournament created!" });
           }
@@ -301,28 +286,40 @@ export default {
             }
             if (!winner) return err("Winner user not found", 404);
 
-            const commission = Math.round((tourney.prize_pool * tourney.commission_pct) / 100);
+            // 0% Commission for the winner's first 2 wins!
+            const zeroCommEligible = (winner.free_match_used || 0) < 2;
+            const commission = zeroCommEligible ? 0 : Math.round((tourney.prize_pool * tourney.commission_pct) / 100);
             const netPrize = tourney.prize_pool - commission;
 
-            await env.DB.prepare("UPDATE users SET winning_balance = winning_balance + ? WHERE id = ?")
-              .bind(netPrize, winner.id).run();
+            await env.DB.prepare(
+              "UPDATE users SET winning_balance = winning_balance + ?, free_match_used = free_match_used + 1 WHERE id = ?"
+            ).bind(netPrize, winner.id).run();
             await env.DB.prepare("UPDATE tournaments SET status = 'completed' WHERE id = ?")
               .bind(tournament_id).run();
 
             await env.DB.prepare(
               "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'winning_credit', ?, ?)"
-            ).bind(winner.id, netPrize, `Won ${tourney.title} (after ${tourney.commission_pct}% commission)`).run();
+            ).bind(
+              winner.id,
+              netPrize,
+              zeroCommEligible
+                ? `Won ${tourney.title} (0% commission promo)`
+                : `Won ${tourney.title} (after ${tourney.commission_pct}% commission)`
+            ).run();
 
-            await env.DB.prepare(
-              "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'platform_commission', ?, ?)"
-            ).bind(0, commission, `Platform commission from ${tourney.title}`).run();
+            if (commission > 0) {
+              await env.DB.prepare(
+                "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'platform_commission', ?, ?)"
+              ).bind(0, commission, `Platform commission from ${tourney.title}`).run();
+            }
 
             return ok({
               ok: true,
               gross_prize: tourney.prize_pool,
               commission_taken: commission,
               winner_payout: netPrize,
-              winner_username: winner.username
+              winner_username: winner.username,
+              zero_commission_promo: zeroCommEligible
             });
           }
         }

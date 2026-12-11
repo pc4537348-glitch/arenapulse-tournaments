@@ -17,7 +17,6 @@ const hasFirebase = Boolean(
 
 if (hasFirebase && window.firebase) {
   firebase.initializeApp(window.FIREBASE_CONFIG);
-  // Handle Google Sign-In redirect result if popup fell back to redirect
   firebase.auth().getRedirectResult().then((result) => {
     if (result && result.user) {
       result.user.getIdToken().then((idToken) => {
@@ -76,21 +75,23 @@ function renderTournaments() {
     return;
   }
 
+  const zeroCommLeft = state.user ? Math.max(0, 2 - (state.user.free_match_used || 0)) : 2;
+
   list.innerHTML = items.map((t) => {
     const pct = Math.min(100, Math.round((t.filled_slots / t.max_slots) * 100));
-    const isFree = t.is_welcome_free === 1;
+    const commText = zeroCommLeft > 0 ? `0% (Offer)` : `${t.commission_pct}%`;
     return `
-      <article class="t-card ${isFree ? "free-highlight" : ""}">
+      <article class="t-card">
         <div class="t-top">
           <div>
             <div class="t-game">${t.game} • ${t.mode}</div>
             <h3 class="t-title">${t.title}</h3>
           </div>
-          <span class="t-fee ${isFree ? "free" : ""}">${isFree ? "₹0 FREE" : `₹${t.entry_fee}`}</span>
+          <span class="t-fee">₹${t.entry_fee}</span>
         </div>
         <div class="t-metrics">
           <div><span>Prize Pool</span><strong>₹${t.prize_pool}</strong></div>
-          <div><span>Commission</span><strong>${t.commission_pct}%</strong></div>
+          <div><span>Commission</span><strong>${commText}</strong></div>
           <div><span>Starts</span><strong>${t.starts_at}</strong></div>
         </div>
         <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%"></div></div>
@@ -98,7 +99,7 @@ function renderTournaments() {
           <span class="slots-txt">${t.filled_slots} / ${t.max_slots} Joined</span>
           <div style="display:flex; gap:8px;">
             ${t.room_ready ? `<button class="btn-ghost" onclick="viewRoom(${t.id})">Room ID</button>` : ""}
-            <button class="btn-primary" onclick="openJoin(${t.id})">${isFree ? "Claim Free" : "Join Now"}</button>
+            <button class="btn-primary" onclick="openJoin(${t.id})">Join Now</button>
           </div>
         </div>
       </article>
@@ -114,7 +115,7 @@ window.openJoin = (id) => {
   const t = state.tournaments.find((x) => x.id === id);
   state.selectedTournament = t;
   document.getElementById("joinTitle").textContent = t.title;
-  document.getElementById("joinMeta").textContent = `${t.game} (${t.mode}) • Entry: ${t.is_welcome_free ? "₹0 Welcome Free" : `₹${t.entry_fee}`}`;
+  document.getElementById("joinMeta").textContent = `${t.game} (${t.mode}) • Entry Fee: ₹${t.entry_fee}`;
   document.getElementById("joinModal").classList.remove("hidden");
 };
 
@@ -150,6 +151,7 @@ document.getElementById("logoutBtn").onclick = async () => {
   if (hasFirebase && window.firebase) await firebase.auth().signOut().catch(() => {});
   state.user = null;
   syncUserUI();
+  renderTournaments();
   document.getElementById("walletModal").classList.add("hidden");
   toast("Logged out");
 };
@@ -171,6 +173,7 @@ async function completeGoogleLogin(email, displayName, firebase_id_token) {
   if (!data.ok) return toast(data.error);
   state.user = data.user;
   syncUserUI();
+  renderTournaments();
   document.getElementById("loginModal").classList.add("hidden");
   toast("Signed in with Google!");
 }
