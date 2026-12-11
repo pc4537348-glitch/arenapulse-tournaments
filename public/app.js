@@ -9,6 +9,7 @@ const state = {
   view: "tournaments",
   lbTab: "kills",
   leaderboard: { top_kills: [], top_exchange: [] },
+  prizeRules: { per_kill: 1, top_label: "Top 5", top_coins: 10, first_coins: 30 },
   selectedTournament: null
 };
 
@@ -205,8 +206,8 @@ function renderTournaments() {
           <span class="t-fee">FREE</span>
         </div>
         <div class="t-metrics">
-          <div><span>Rewards</span><strong>ArenaCoins</strong></div>
-          <div><span>Format</span><strong>${t.mode}</strong></div>
+          <div><span>Per Kill</span><strong>${state.prizeRules.per_kill} 🪙</strong></div>
+          <div><span>${state.prizeRules.top_label} / 1st</span><strong>${state.prizeRules.top_coins} / ${state.prizeRules.first_coins} 🪙</strong></div>
           <div><span>Starts</span><strong>${t.starts_at}</strong></div>
         </div>
         <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%"></div></div>
@@ -381,7 +382,26 @@ async function loadShop() {
   }
 }
 
+async function loadPrizeRules() {
+  try {
+    const res = await fetch("/api/prize-rules");
+    const data = await res.json();
+    if (data.ok && data.rules) {
+      state.prizeRules = data.rules;
+      const r = data.rules;
+      document.getElementById("statKill").textContent = `${r.per_kill} ${r.per_kill === 1 ? "Coin" : "Coins"}`;
+      document.getElementById("statTop").textContent = `${r.top_coins} ${r.top_coins === 1 ? "Coin" : "Coins"}`;
+      document.getElementById("statTopLbl").textContent = r.top_label;
+      document.getElementById("statFirst").textContent = `${r.first_coins} ${r.first_coins === 1 ? "Coin" : "Coins"}`;
+      document.getElementById("heroPrizeDesc").textContent =
+        `Join ₹0 Free Fire, BGMI & CODM tournaments! Earn ${r.per_kill} Coin/Kill, ${r.top_coins} Coins in ${r.top_label} & ${r.first_coins} Coins for 1st Place.`;
+      renderTournaments();
+    }
+  } catch {}
+}
+
 syncUserUI();
+loadPrizeRules();
 loadTournaments();
 loadShop();
 if (state.user) refreshUserProfile();

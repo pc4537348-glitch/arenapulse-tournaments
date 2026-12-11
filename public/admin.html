@@ -82,6 +82,31 @@
       </section>
 
       <section class="panel-box">
+        <h3>🏆 Edit Match Prize Rules</h3>
+        <div class="grid-2">
+          <div>
+            <label class="muted">Per Kill Coins</label>
+            <input id="pKill" type="number" min="0" value="1" />
+          </div>
+          <div>
+            <label class="muted">1st Place Coins</label>
+            <input id="pFirst" type="number" min="0" value="30" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="muted">Rank Label (e.g. Top 5)</label>
+            <input id="pTopLbl" type="text" value="Top 5" />
+          </div>
+          <div>
+            <label class="muted">Rank Bonus Coins</label>
+            <input id="pTopCoins" type="number" min="0" value="10" />
+          </div>
+        </div>
+        <button id="savePrizeBtn" class="btn-primary">Save Prize Rules</button>
+      </section>
+
+      <section class="panel-box">
         <div class="admin-head">
           <h3>🛒 Edit Redeem Shop Prices &amp; Items</h3>
           <button id="addShopItemBtn" class="btn-ghost" style="padding:5px 10px; font-size:0.78rem;">+ Add Item</button>
@@ -150,6 +175,7 @@
       loadUsers();
       loadRedeems();
       loadAdminShop();
+      loadAdminPrizeRules();
     }
 
     async function loadRedeems() {
@@ -287,22 +313,31 @@
               <span>${p.email}</span>
             </div>
           </div>
-          <div class="award-bar" style="grid-template-columns:1fr 1fr auto auto;">
-            <input id="kills-${id}-${p.user_id}" type="number" min="0" placeholder="Kills" />
+          <div class="award-bar" style="grid-template-columns:70px 1fr 80px auto;">
+            <input id="kills-${id}-${p.user_id}" type="number" min="0" placeholder="Kills" oninput="calcAward(${id}, ${p.user_id})" />
+            <select id="rank-${id}-${p.user_id}" onchange="calcAward(${id}, ${p.user_id})">
+              <option value="none">No Rank (0)</option>
+              <option value="top">${prizeRules.top_label} (+${prizeRules.top_coins})</option>
+              <option value="first">1st Place (+${prizeRules.first_coins})</option>
+            </select>
             <input id="coins-${id}-${p.user_id}" type="number" min="0" placeholder="Coins" />
-            <label style="display:flex; align-items:center; gap:4px; font-size:0.78rem; color:#cbd5e1;">
-              <input id="win-${id}-${p.user_id}" type="checkbox" style="width:auto;" /> 1st
-            </label>
             <button class="btn-primary" onclick="awardCoins(${id}, ${p.user_id})">Award</button>
           </div>
         </div>
       `).join("");
     };
 
+    window.calcAward = (tid, uid) => {
+      const k = Number(document.getElementById(`kills-${tid}-${uid}`).value || 0);
+      const r = document.getElementById(`rank-${tid}-${uid}`).value;
+      const bonus = r === "first" ? prizeRules.first_coins : r === "top" ? prizeRules.top_coins : 0;
+      document.getElementById(`coins-${tid}-${uid}`).value = (k * prizeRules.per_kill) + bonus;
+    };
+
     window.awardCoins = async (tournament_id, user_id) => {
       const kills = Number(document.getElementById(`kills-${tournament_id}-${user_id}`).value || 0);
       const coins = Number(document.getElementById(`coins-${tournament_id}-${user_id}`).value || 0);
-      const is_winner = document.getElementById(`win-${tournament_id}-${user_id}`).checked;
+      const is_winner = document.getElementById(`rank-${tournament_id}-${user_id}`).value === "first";
       const res = await api("/api/admin/award-coins", "POST", { tournament_id, user_id, kills, coins, is_winner });
       if (!res.ok) return toast(res.error);
       toast(`+${res.coins_awarded} Coins awarded to ${res.username}!`);
@@ -419,6 +454,31 @@
       shopItems = res.items;
       renderAdminShop();
       toast("Redeem Shop saved!");
+    };
+
+    let prizeRules = { per_kill: 1, top_label: "Top 5", top_coins: 10, first_coins: 30 };
+
+    async function loadAdminPrizeRules() {
+      const data = await api("/api/admin/prize-rules");
+      if (!data.ok || !data.rules) return;
+      prizeRules = data.rules;
+      document.getElementById("pKill").value = prizeRules.per_kill;
+      document.getElementById("pTopLbl").value = prizeRules.top_label;
+      document.getElementById("pTopCoins").value = prizeRules.top_coins;
+      document.getElementById("pFirst").value = prizeRules.first_coins;
+    }
+
+    document.getElementById("savePrizeBtn").onclick = async () => {
+      const payload = {
+        per_kill: Number(document.getElementById("pKill").value || 0),
+        top_label: document.getElementById("pTopLbl").value.trim() || "Top 5",
+        top_coins: Number(document.getElementById("pTopCoins").value || 0),
+        first_coins: Number(document.getElementById("pFirst").value || 0)
+      };
+      const res = await api("/api/admin/prize-rules", "POST", payload);
+      if (!res.ok) return toast(res.error);
+      prizeRules = res.rules;
+      toast("Match Prize Rules saved!");
     };
 
     if (adminKey) loadAdminData();

@@ -9,6 +9,26 @@ const JSON_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, X-Admin-Key"
 };
 
+const DEFAULT_PRIZE_RULES = {
+  per_kill: 1,
+  top_label: "Top 5",
+  top_coins: 10,
+  first_coins: 30
+};
+
+async function getPrizeRules(env) {
+  const row = await env.DB.prepare(
+    "SELECT meta FROM wallet_transactions WHERE user_id = 0 AND tx_type = 'prize_config' ORDER BY id DESC LIMIT 1"
+  ).first();
+  if (row && row.meta) {
+    try {
+      const p = JSON.parse(row.meta);
+      if (p && typeof p === "object") return { ...DEFAULT_PRIZE_RULES, ...p };
+    } catch {}
+  }
+  return DEFAULT_PRIZE_RULES;
+}
+
 const DEFAULT_SHOP_ITEMS = [
   { id: "play_10", name: "₹10 Google Play Code", cost: 100, icon: "/icons/reward-play.png" },
   { id: "uc_60", name: "60 BGMI UC / 80 FF Diamonds", cost: 500, icon: "/icons/reward-uc.png" },
@@ -153,6 +173,11 @@ export default {
           return ok({ ok: true, user });
         }
 
+        if (url.pathname === "/api/prize-rules" && request.method === "GET") {
+          const rules = await getPrizeRules(env);
+          return ok({ ok: true, rules });
+        }
+
         if (url.pathname === "/api/shop" && request.method === "GET") {
           const items = await getShopItems(env);
           return ok({ ok: true, items });
@@ -272,6 +297,25 @@ export default {
         if (url.pathname.startsWith("/api/admin/")) {
           if (!isAdmin(request, env)) {
             return err("Unauthorized: Invalid or missing Admin Secret Key", 401);
+          }
+
+          if (url.pathname === "/api/admin/prize-rules" && request.method === "GET") {
+            const rules = await getPrizeRules(env);
+            return ok({ ok: true, rules });
+          }
+
+          if (url.pathname === "/api/admin/prize-rules" && request.method === "POST") {
+            const { per_kill, top_label, top_coins, first_coins } = await request.json();
+            const rules = {
+              per_kill: Math.max(0, Math.floor(Number(per_kill ?? 1))),
+              top_label: String(top_label || "Top 5").trim() || "Top 5",
+              top_coins: Math.max(0, Math.floor(Number(top_coins ?? 10))),
+              first_coins: Math.max(0, Math.floor(Number(first_coins ?? 30)))
+            };
+            await env.DB.prepare(
+              "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (0, 'prize_config', 0, ?)"
+            ).bind(JSON.stringify(rules)).run();
+            return ok({ ok: true, rules, message: "Prize rules updated!" });
           }
 
           if (url.pathname === "/api/admin/shop" && request.method === "GET") {
