@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0f19" />
-  <title>ArenaPulse — Free Fire & BGMI Tournaments</title>
+  <title>ArenaPulse — Free Esports Tournaments</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
@@ -16,13 +16,13 @@
       <img src="/icons/icon-192.png" alt="ArenaPulse" class="brand-logo" />
       <div>
         <h1>ArenaPulse</h1>
-        <span class="subtitle">Esports Arena</span>
+        <span class="subtitle">Free Esports Arena</span>
       </div>
     </div>
     <div class="top-actions">
-      <button id="walletBtn" class="pill-btn">
-        <span>💰</span>
-        <span id="walletTotal">₹0</span>
+      <button id="profileBtn" class="pill-btn">
+        <span>🏆</span>
+        <span id="winsBadge">0 Wins</span>
       </button>
       <button id="loginBtn" class="pill-btn accent">Login</button>
     </div>
@@ -30,13 +30,13 @@
 
   <main class="container">
     <section class="hero-banner">
-      <div class="hero-badge">🎁 NEW PLAYER OFFER</div>
-      <h2>First 2 Matches: <span class="neon-gold">0% COMMISSION</span></h2>
-      <p>Keep 100% of your winnings on your first 2 Free Fire or BGMI matches! Standard platform fee applies from match 3 onwards.</p>
+      <div class="hero-badge">🏆 100% FREE TO PLAY</div>
+      <h2>Free Esports Tournaments: <span class="neon-gold">₹0 ENTRY</span></h2>
+      <p>Join daily Free Fire, BGMI &amp; CODM custom rooms for free! Compete with your squad, win sponsored rewards &amp; climb the leaderboard.</p>
       <div class="hero-stats">
-        <div><strong>0% Fee</strong><span>First 2 Wins</span></div>
-        <div><strong>Instant</strong><span>UPI Payout</span></div>
-        <div><strong>Google + UID</strong><span>Anti-Cheat</span></div>
+        <div><strong>₹0</strong><span>Entry Fee</span></div>
+        <div><strong>Live</strong><span>Room ID Drop</span></div>
+        <div><strong>Google + UID</strong><span>Fair Play</span></div>
       </div>
     </section>
 
@@ -53,13 +53,13 @@
   <!-- Join Tournament Modal -->
   <div id="joinModal" class="modal hidden">
     <div class="modal-box">
-      <h3 id="joinTitle">Join Tournament</h3>
+      <h3 id="joinTitle">Join Free Tournament</h3>
       <p id="joinMeta" class="muted"></p>
-      <label>In-Game UID (Free Fire / BGMI ID)</label>
+      <label>In-Game UID (Free Fire / BGMI / CODM ID)</label>
       <input id="gameUidInput" type="text" placeholder="e.g. 5129483721" />
       <div class="modal-actions">
         <button id="cancelJoinBtn" class="btn-ghost">Cancel</button>
-        <button id="confirmJoinBtn" class="btn-primary">Confirm Entry</button>
+        <button id="confirmJoinBtn" class="btn-primary">Confirm Free Slot</button>
       </div>
     </div>
   </div>
@@ -79,7 +79,7 @@
   <div id="loginModal" class="modal hidden">
     <div class="modal-box">
       <h3>🎮 Player Sign-In</h3>
-      <p class="muted">Get 0% platform commission on your first 2 winning matches!</p>
+      <p class="muted">Sign in once with Google to join free tournaments and view Room ID &amp; Password.</p>
       <label>Gamer Tag (Optional)</label>
       <input id="usernameInput" type="text" placeholder="e.g. ShadowSlayer" />
       <button id="googleSignInBtn" class="btn-primary" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:12px;">
@@ -91,38 +91,24 @@
     </div>
   </div>
 
-  <!-- Wallet Modal -->
-  <div id="walletModal" class="modal hidden">
+  <!-- Player Profile Modal -->
+  <div id="profileModal" class="modal hidden">
     <div class="modal-box">
-      <h3>My Wallet</h3>
+      <h3>🏆 Player Profile</h3>
+      <p id="profileIdentity" class="muted" style="margin-bottom:8px;"></p>
       <div class="wallet-cards">
         <div class="w-card">
-          <span>Deposit Balance</span>
-          <strong id="depBal">₹0</strong>
+          <span>Matches Won</span>
+          <strong id="profileWins">0</strong>
         </div>
         <div class="w-card win">
-          <span>Winning Balance</span>
-          <strong id="winBal">₹0</strong>
-        </div>
-      </div>
-      <div class="wallet-form">
-        <label>Add Cash (UPI)</label>
-        <div class="inline-group">
-          <input id="depositAmt" type="number" value="100" min="10" />
-          <button id="depositBtn" class="btn-primary">Add ₹</button>
-        </div>
-      </div>
-      <div class="wallet-form">
-        <label>Withdraw Winnings (Min ₹100)</label>
-        <input id="upiInput" type="text" placeholder="yourname@okaxis" />
-        <div class="inline-group">
-          <input id="withdrawAmt" type="number" value="100" min="100" />
-          <button id="withdrawBtn" class="btn-ghost">Withdraw</button>
+          <span>Sponsored Rewards</span>
+          <strong id="profileRewards">₹0</strong>
         </div>
       </div>
       <div class="modal-actions">
         <button id="logoutBtn" class="btn-ghost" style="color:#f87171;">Logout</button>
-        <button id="closeWalletBtn" class="btn-primary">Done</button>
+        <button id="closeProfileBtn" class="btn-primary">Done</button>
       </div>
     </div>
   </div>

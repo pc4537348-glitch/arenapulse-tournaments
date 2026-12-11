@@ -1,4 +1,4 @@
-const CACHE_NAME = "arenapulse-v3";
+const CACHE_NAME = "arenapulse-v4";
 const ASSETS = [
   "/",
   "/index.html",
@@ -29,7 +29,6 @@ self.addEventListener("fetch", (event) => {
   if (event.request.url.includes("/api/")) {
     return;
   }
-  // Network-first so app updates appear immediately
   event.respondWith(
     fetch(event.request)
       .then((res) => {
