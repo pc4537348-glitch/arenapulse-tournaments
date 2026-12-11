@@ -9,7 +9,9 @@ const state = {
   view: "tournaments",
   lbTab: "kills",
   leaderboard: { top_kills: [], top_exchange: [] },
-  prizeRules: { per_kill: 1, top_label: "Top 5", top_coins: 10, first_coins: 30 },
+  prizeRules: { per_kill: 1, top_label: "Top 5", top_coins: 10, first_coins: 30, daily_checkin: 5 },
+  checkedInToday: false,
+  checkinStreak: 0,
   selectedTournament: null
 };
 
@@ -86,7 +88,11 @@ async function refreshUserProfile() {
     const data = await res.json();
     if (data.ok && data.user) {
       state.user = data.user;
+      state.checkedInToday = Boolean(data.checked_in_today);
+      state.checkinStreak = Number(data.checkin_streak || 0);
+      if (data.daily_checkin_coins) state.prizeRules.daily_checkin = data.daily_checkin_coins;
       syncUserUI();
+      syncCheckinUI();
       renderRedeemHistory(data.redeems || []);
     }
   } catch {}
@@ -393,6 +399,7 @@ async function loadPrizeRules() {
       document.getElementById("statTop").textContent = `${r.top_coins} ${r.top_coins === 1 ? "Coin" : "Coins"}`;
       document.getElementById("statTopLbl").textContent = r.top_label;
       document.getElementById("statFirst").textContent = `${r.first_coins} ${r.first_coins === 1 ? "Coin" : "Coins"}`;
+      syncCheckinUI();
       document.getElementById("heroPrizeDesc").textContent =
         `Join ₹0 Free Fire, BGMI & CODM tournaments! Earn ${r.per_kill} Coin/Kill, ${r.top_coins} Coins in ${r.top_label} & ${r.first_coins} Coins for 1st Place.`;
       renderTournaments();
@@ -400,7 +407,44 @@ async function loadPrizeRules() {
   } catch {}
 }
 
+function syncCheckinUI() {
+  const btn = document.getElementById("checkinBtn");
+  const sub = document.getElementById("checkinSub");
+  const coins = state.prizeRules.daily_checkin || 5;
+  if (state.user && state.checkedInToday) {
+    btn.textContent = "✅ Claimed";
+    btn.disabled = true;
+    btn.style.opacity = "0.65";
+    sub.textContent = `Streak: 🔥 ${state.checkinStreak} ${state.checkinStreak === 1 ? "Day" : "Days"} • Come back tomorrow!`;
+  } else {
+    btn.textContent = `Claim +${coins} 🪙`;
+    btn.disabled = false;
+    btn.style.opacity = "1";
+    sub.textContent = state.checkinStreak > 0
+      ? `Streak: 🔥 ${state.checkinStreak} Days • Tap to claim today!`
+      : `Claim +${coins} free ArenaCoins every day!`;
+  }
+}
+
+document.getElementById("checkinBtn").onclick = async () => {
+  if (!state.user) return document.getElementById("loginModal").classList.remove("hidden");
+  const res = await fetch("/api/checkin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: state.user.id })
+  });
+  const data = await res.json();
+  if (!data.ok) return toast(data.error);
+  state.user = data.user;
+  state.checkedInToday = true;
+  state.checkinStreak = data.checkin_streak;
+  syncUserUI();
+  syncCheckinUI();
+  toast(`+${data.coins_earned} Daily Check-In Coins! Streak: ${data.checkin_streak} Day(s)`);
+};
+
 syncUserUI();
+syncCheckinUI();
 loadPrizeRules();
 loadTournaments();
 loadShop();

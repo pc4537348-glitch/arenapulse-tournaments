@@ -9,11 +9,17 @@ const JSON_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, X-Admin-Key"
 };
 
+function getIstDateStr(offsetDays = 0) {
+  const ms = Date.now() + (5.5 * 3600 * 1000) + (offsetDays * 86400 * 1000);
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 const DEFAULT_PRIZE_RULES = {
   per_kill: 1,
   top_label: "Top 5",
   top_coins: 10,
-  first_coins: 30
+  first_coins: 30,
+  daily_checkin: 5
 };
 
 async function getPrizeRules(env) {
@@ -223,7 +229,68 @@ export default {
           const { results: redeems } = await env.DB.prepare(
             "SELECT id, tx_type, amount, meta, created_at FROM wallet_transactions WHERE user_id = ? AND tx_type IN ('redeem_pending', 'redeem_delivered', 'redeem_rejected') ORDER BY id DESC LIMIT 20"
           ).bind(uid).all();
-          return ok({ ok: true, user, redeems });
+
+          const rules = await getPrizeRules(env);
+          const today = getIstDateStr(0);
+          const yesterday = getIstDateStr(-1);
+          const lastCheckin = await env.DB.prepare(
+            "SELECT meta FROM wallet_transactions WHERE user_id = ? AND tx_type = 'daily_checkin' ORDER BY id DESC LIMIT 1"
+          ).bind(uid).first();
+
+          let checked_in_today = false;
+          let checkin_streak = 0;
+          if (lastCheckin && lastCheckin.meta) {
+            try {
+              const cm = JSON.parse(lastCheckin.meta);
+              if (cm.date === today) {
+                checked_in_today = true;
+                checkin_streak = Number(cm.streak || 1);
+              } else if (cm.date === yesterday) {
+                checkin_streak = Number(cm.streak || 1);
+              }
+            } catch {}
+          }
+
+          return ok({ ok: true, user, redeems, checked_in_today, checkin_streak, daily_checkin_coins: rules.daily_checkin });
+        }
+
+        if (url.pathname === "/api/checkin" && request.method === "POST") {
+          const { user_id } = await request.json();
+          const uid = Number(user_id);
+          if (!uid) return err("user_id required");
+          const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(uid).first();
+          if (!user) return err("User not found", 404);
+
+          const today = getIstDateStr(0);
+          const yesterday = getIstDateStr(-1);
+          const lastCheckin = await env.DB.prepare(
+            "SELECT meta FROM wallet_transactions WHERE user_id = ? AND tx_type = 'daily_checkin' ORDER BY id DESC LIMIT 1"
+          ).bind(uid).first();
+
+          let streak = 1;
+          if (lastCheckin && lastCheckin.meta) {
+            try {
+              const cm = JSON.parse(lastCheckin.meta);
+              if (cm.date === today) {
+                return err("Already checked in today! Come back tomorrow.", 409);
+              }
+              if (cm.date === yesterday) {
+                streak = Number(cm.streak || 1) + 1;
+              }
+            } catch {}
+          }
+
+          const rules = await getPrizeRules(env);
+          const coins = Math.max(1, Number(rules.daily_checkin || 5));
+
+          await env.DB.prepare("UPDATE users SET winning_balance = winning_balance + ? WHERE id = ?")
+            .bind(coins, uid).run();
+          await env.DB.prepare(
+            "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'daily_checkin', ?, ?)"
+          ).bind(uid, coins, JSON.stringify({ date: today, streak, coins })).run();
+
+          const updatedUser = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(uid).first();
+          return ok({ ok: true, user: updatedUser, checked_in_today: true, checkin_streak: streak, coins_earned: coins });
         }
 
         if (url.pathname === "/api/redeem" && request.method === "POST") {
@@ -305,12 +372,13 @@ export default {
           }
 
           if (url.pathname === "/api/admin/prize-rules" && request.method === "POST") {
-            const { per_kill, top_label, top_coins, first_coins } = await request.json();
+            const { per_kill, top_label, top_coins, first_coins, daily_checkin } = await request.json();
             const rules = {
               per_kill: Math.max(0, Math.floor(Number(per_kill ?? 1))),
               top_label: String(top_label || "Top 5").trim() || "Top 5",
               top_coins: Math.max(0, Math.floor(Number(top_coins ?? 10))),
-              first_coins: Math.max(0, Math.floor(Number(first_coins ?? 30)))
+              first_coins: Math.max(0, Math.floor(Number(first_coins ?? 30))),
+              daily_checkin: Math.max(1, Math.floor(Number(daily_checkin ?? 5)))
             };
             await env.DB.prepare(
               "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (0, 'prize_config', 0, ?)"

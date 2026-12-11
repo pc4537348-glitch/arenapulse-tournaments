@@ -103,6 +103,10 @@
             <input id="pTopCoins" type="number" min="0" value="10" />
           </div>
         </div>
+        <div>
+          <label class="muted">Daily Check-In Coins</label>
+          <input id="pDaily" type="number" min="1" value="5" />
+        </div>
         <button id="savePrizeBtn" class="btn-primary">Save Prize Rules</button>
       </section>
 
@@ -466,6 +470,7 @@
       document.getElementById("pTopLbl").value = prizeRules.top_label;
       document.getElementById("pTopCoins").value = prizeRules.top_coins;
       document.getElementById("pFirst").value = prizeRules.first_coins;
+      document.getElementById("pDaily").value = prizeRules.daily_checkin || 5;
     }
 
     document.getElementById("savePrizeBtn").onclick = async () => {
@@ -473,7 +478,8 @@
         per_kill: Number(document.getElementById("pKill").value || 0),
         top_label: document.getElementById("pTopLbl").value.trim() || "Top 5",
         top_coins: Number(document.getElementById("pTopCoins").value || 0),
-        first_coins: Number(document.getElementById("pFirst").value || 0)
+        first_coins: Number(document.getElementById("pFirst").value || 0),
+        daily_checkin: Number(document.getElementById("pDaily").value || 5)
       };
       const res = await api("/api/admin/prize-rules", "POST", payload);
       if (!res.ok) return toast(res.error);
