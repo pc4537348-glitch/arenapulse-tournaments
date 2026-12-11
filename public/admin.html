@@ -94,6 +94,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script>
+    if ("serviceWorker" in navigator) { navigator.serviceWorker.register("/sw.js").catch(() => {}); }
     let adminKey = sessionStorage.getItem("ap_admin_key") || "";
     let allUsers = [];
 

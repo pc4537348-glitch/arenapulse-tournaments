@@ -1,6 +1,8 @@
 {
+  "id": "/admin.html",
   "name": "ArenaPulse Admin",
-  "short_name": "Admin",
+  "short_name": "AP Admin",
+  "description": "ArenaPulse Tournament Control Center",
   "start_url": "/admin.html",
   "scope": "/admin.html",
   "display": "standalone",
@@ -19,6 +21,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
