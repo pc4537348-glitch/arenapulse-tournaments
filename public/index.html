@@ -36,7 +36,7 @@
       <div class="hero-stats">
         <div><strong>15%</strong><span>Platform Fee</span></div>
         <div><strong>Instant</strong><span>UPI Payout</span></div>
-        <div><strong>100%</strong><span>Skill Based</span></div>
+        <div><strong>OTP + UID</strong><span>Anti-Cheat</span></div>
       </div>
     </section>
 
@@ -48,19 +48,6 @@
     </div>
 
     <section id="tournamentList" class="tournament-grid"></section>
-
-    <section class="admin-card">
-      <div class="admin-head">
-        <h3>⚡ Commission & Settlement Simulator</h3>
-        <span class="badge-muted">Developer View</span>
-      </div>
-      <p>Test how the app automatically deducts your platform commission after a tournament ends:</p>
-      <div class="admin-row">
-        <select id="settleSelect"></select>
-        <button id="settleBtn" class="btn-primary">Settle & Take Commission</button>
-      </div>
-      <div id="settleOutput" class="settle-result hidden"></div>
-    </section>
   </main>
 
   <!-- Join Tournament Modal -->
@@ -77,18 +64,35 @@
     </div>
   </div>
 
-  <!-- Login Modal -->
+  <!-- Room ID Modal -->
+  <div id="roomModal" class="modal hidden">
+    <div class="modal-box">
+      <h3>🎮 Match Room Details</h3>
+      <p id="roomDetailsText" class="muted"></p>
+      <div class="modal-actions">
+        <button id="closeRoomBtn" class="btn-primary">Got It</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase Phone OTP Login Modal -->
   <div id="loginModal" class="modal hidden">
     <div class="modal-box">
-      <h3>Player Login (OTP)</h3>
-      <p class="muted">1st match is ₹0 free per phone & device.</p>
-      <label>Phone Number</label>
-      <input id="phoneInput" type="tel" maxlength="10" placeholder="10-digit mobile number" />
+      <h3>📱 Player Login (Phone OTP)</h3>
+      <p class="muted">1st match is ₹0 free per verified phone, device & Game UID.</p>
+      <label>Phone Number (10 digits)</label>
+      <input id="phoneInput" type="tel" maxlength="10" placeholder="9876543210" />
       <label>Gamer Tag</label>
       <input id="usernameInput" type="text" placeholder="e.g. ShadowSlayer" />
+      <div id="otpSection" class="hidden" style="display:flex; flex-direction:column; gap:6px;">
+        <label>Enter 6-Digit SMS OTP</label>
+        <input id="otpInput" type="number" placeholder="123456" />
+      </div>
+      <div id="recaptcha-container"></div>
       <div class="modal-actions">
         <button id="cancelLoginBtn" class="btn-ghost">Close</button>
-        <button id="confirmLoginBtn" class="btn-primary">Continue</button>
+        <button id="sendOtpBtn" class="btn-primary">Send OTP</button>
+        <button id="verifyOtpBtn" class="btn-primary hidden">Verify & Login</button>
       </div>
     </div>
   </div>
@@ -129,6 +133,9 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="/firebase-config.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

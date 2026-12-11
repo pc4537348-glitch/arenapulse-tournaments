@@ -22,6 +22,49 @@ function isAdmin(request, env) {
   return Boolean(env.ADMIN_SECRET) && key === env.ADMIN_SECRET;
 }
 
+function b64UrlToUint8Array(str) {
+  const pad = "=".repeat((4 - (str.length % 4)) % 4);
+  const b64 = (str + pad).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(b64);
+  const arr = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+  return arr;
+}
+
+async function verifyFirebaseIdToken(idToken, projectId) {
+  const parts = idToken.split(".");
+  if (parts.length !== 3) throw new Error("Invalid Firebase token format");
+
+  const header = JSON.parse(new TextDecoder().decode(b64UrlToUint8Array(parts[0])));
+  const payload = JSON.parse(new TextDecoder().decode(b64UrlToUint8Array(parts[1])));
+
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.aud !== projectId) throw new Error("Token projectId mismatch");
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) throw new Error("Token issuer mismatch");
+  if (payload.exp <= now) throw new Error("OTP session expired, please login again");
+  if (!payload.phone_number) throw new Error("Verified phone_number missing in token");
+
+  const jwksRes = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+  const { keys } = await jwksRes.json();
+  const jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) throw new Error("Signing key not found");
+
+  const cryptoKey = await crypto.subtle.importKey(
+    "jwk",
+    jwk,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+
+  const signedData = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+  const signature = b64UrlToUint8Array(parts[2]);
+  const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, signature, signedData);
+  if (!valid) throw new Error("Invalid Firebase token signature");
+
+  return payload.phone_number;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -63,10 +106,21 @@ export default {
         }
 
         if (url.pathname === "/api/auth/login" && request.method === "POST") {
-          const { phone, username, device_fp } = await request.json();
-          if (!phone || phone.length < 10) return err("Valid 10-digit phone number required");
+          const { phone, username, device_fp, firebase_id_token } = await request.json();
+          let verifiedPhone = phone;
 
-          let user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(phone).first();
+          // When FIREBASE_PROJECT_ID is configured in Cloudflare Variables, enforce real Firebase OTP JWT
+          if (env.FIREBASE_PROJECT_ID) {
+            if (!firebase_id_token) return err("Phone OTP verification required", 401);
+            verifiedPhone = await verifyFirebaseIdToken(firebase_id_token, env.FIREBASE_PROJECT_ID);
+          } else if (!verifiedPhone || verifiedPhone.length < 10) {
+            return err("Valid 10-digit phone number required");
+          }
+
+          // Normalize to last 10 digits if +91 prefix is present
+          const cleanPhone = verifiedPhone.replace(/\D/g, "").slice(-10);
+
+          let user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(cleanPhone).first();
           if (!user) {
             const fpUser = device_fp
               ? await env.DB.prepare("SELECT id FROM users WHERE device_fp = ? AND free_match_used = 1").bind(device_fp).first()
@@ -75,9 +129,9 @@ export default {
 
             await env.DB.prepare(
               "INSERT INTO users (phone, username, device_fp, free_match_used, deposit_balance, winning_balance) VALUES (?, ?, ?, ?, 100, 0)"
-            ).bind(phone, username || `Player_${phone.slice(-4)}`, device_fp || "", freeUsed).run();
+            ).bind(cleanPhone, username || `Player_${cleanPhone.slice(-4)}`, device_fp || "", freeUsed).run();
 
-            user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(phone).first();
+            user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(cleanPhone).first();
           }
           return ok({ ok: true, user });
         }
@@ -87,13 +141,23 @@ export default {
           if (!user_id || !tournament_id || !game_uid) {
             return err("user_id, tournament_id, and game_uid are required");
           }
+          const cleanUid = game_uid.trim();
 
           const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user_id).first();
           const tourney = await env.DB.prepare("SELECT * FROM tournaments WHERE id = ?").bind(tournament_id).first();
           if (!user || !tourney) return err("User or tournament not found", 404);
 
-          if (tourney.is_welcome_free === 1 && user.free_match_used === 1) {
-            return err("Free ₹0 welcome match already used! Please join paid rounds.", 403);
+          if (tourney.is_welcome_free === 1) {
+            if (user.free_match_used === 1) {
+              return err("Free ₹0 welcome match already used on this account!", 403);
+            }
+            // Global Game UID Lock: prevent same Free Fire / BGMI UID claiming ₹0 match across multiple accounts
+            const uidFreeUsed = await env.DB.prepare(
+              "SELECT id FROM registrations WHERE game = ? AND game_uid = ? AND paid_amount = 0"
+            ).bind(tourney.game, cleanUid).first();
+            if (uidFreeUsed) {
+              return err(`This ${tourney.game} UID (${cleanUid}) has already claimed a ₹0 welcome match!`, 403);
+            }
           }
 
           const payable = tourney.is_welcome_free === 1 ? 0 : tourney.entry_fee;
@@ -112,7 +176,7 @@ export default {
 
           await env.DB.prepare(
             "INSERT INTO registrations (tournament_id, user_id, game, game_uid, paid_amount) VALUES (?, ?, ?, ?, ?)"
-          ).bind(tourney.id, user.id, tourney.game, game_uid.trim(), payable).run();
+          ).bind(tourney.id, user.id, tourney.game, cleanUid, payable).run();
 
           if (payable > 0) {
             await env.DB.prepare("UPDATE users SET deposit_balance = deposit_balance - ? WHERE id = ?")
@@ -164,7 +228,7 @@ export default {
           return ok({ ok: true, user: updated });
         }
 
-        // ---------------- ADMIN ENDPOINTS (Protected by X-Admin-Key) ----------------
+        // ---------------- ADMIN ENDPOINTS ----------------
         if (url.pathname.startsWith("/api/admin/")) {
           if (!isAdmin(request, env)) {
             return err("Unauthorized: Invalid or missing Admin Secret Key", 401);
