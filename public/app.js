@@ -45,7 +45,7 @@ function switchView(view) {
   document.getElementById("viewShop").classList.toggle("hidden", view !== "shop");
   document.getElementById("viewLeaderboard").classList.toggle("hidden", view !== "leaderboard");
 
-  if (view === "shop" && state.user) refreshUserProfile();
+  if (view === "shop") { loadShop(); if (state.user) refreshUserProfile(); }
   if (view === "leaderboard") loadLeaderboard();
 }
 
@@ -205,8 +205,8 @@ function renderTournaments() {
           <span class="t-fee">FREE</span>
         </div>
         <div class="t-metrics">
-          <div><span>Per Kill</span><strong>5 🪙</strong></div>
-          <div><span>Top 3 / 1st</span><strong>30 / 50 🪙</strong></div>
+          <div><span>Rewards</span><strong>ArenaCoins</strong></div>
+          <div><span>Format</span><strong>${t.mode}</strong></div>
           <div><span>Starts</span><strong>${t.starts_at}</strong></div>
         </div>
         <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%"></div></div>
@@ -230,7 +230,7 @@ window.openJoin = (id) => {
   const t = state.tournaments.find((x) => x.id === id);
   state.selectedTournament = t;
   document.getElementById("joinTitle").textContent = t.title;
-  document.getElementById("joinMeta").textContent = `${t.game} (${t.mode}) • Entry: FREE (₹0) • Earn 5/Kill, 30 Top 3, 50 1st`;
+  document.getElementById("joinMeta").textContent = `${t.game} (${t.mode}) • Entry: FREE (₹0)`;
   document.getElementById("joinModal").classList.remove("hidden");
 };
 
@@ -354,6 +354,34 @@ document.getElementById("confirmJoinBtn").onclick = async () => {
   toast("Free Slot Confirmed! Room ID drops 10 mins before match.");
 };
 
+async function loadShop() {
+  const box = document.getElementById("redeemCatalog");
+  try {
+    const res = await fetch("/api/shop");
+    const data = await res.json();
+    const items = data.ok ? data.items : [];
+    if (!items.length) {
+      box.innerHTML = `<p class="muted">No items in shop right now.</p>`;
+      return;
+    }
+    box.innerHTML = items.map((item) => `
+      <div class="redeem-item">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <img src="${item.icon || "/icons/reward-play.png"}" alt="${item.name}" style="width:48px; height:48px; border-radius:10px; object-fit:cover; flex-shrink:0;" />
+          <div>
+            <strong>${item.name}</strong>
+            <span>${item.cost} Coins</span>
+          </div>
+        </div>
+        <button class="btn-primary" style="padding:8px 14px; font-size:0.82rem;" onclick="redeemItem('${item.id}', ${item.cost}, '${item.name.replace(/'/g, "\'")}')">Redeem</button>
+      </div>
+    `).join("");
+  } catch {
+    box.innerHTML = `<p class="muted">Failed to load shop.</p>`;
+  }
+}
+
 syncUserUI();
 loadTournaments();
+loadShop();
 if (state.user) refreshUserProfile();

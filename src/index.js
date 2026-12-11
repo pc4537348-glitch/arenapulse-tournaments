@@ -9,12 +9,25 @@ const JSON_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, X-Admin-Key"
 };
 
-const REDEEM_CATALOG = {
-  play_10: { name: "₹10 Google Play Code", cost: 100 },
-  uc_60: { name: "60 BGMI UC / 80 FF Diamonds", cost: 500 },
-  play_50: { name: "₹50 Google Play Code", cost: 500 },
-  vip_1500: { name: "FF Weekly / 300 BGMI UC", cost: 1500 }
-};
+const DEFAULT_SHOP_ITEMS = [
+  { id: "play_10", name: "₹10 Google Play Code", cost: 100, icon: "/icons/reward-play.png" },
+  { id: "uc_60", name: "60 BGMI UC / 80 FF Diamonds", cost: 500, icon: "/icons/reward-uc.png" },
+  { id: "play_50", name: "₹50 Google Play Code", cost: 500, icon: "/icons/reward-play.png" },
+  { id: "vip_1500", name: "FF Weekly / 300 BGMI UC", cost: 1500, icon: "/icons/reward-vip.png" }
+];
+
+async function getShopItems(env) {
+  const row = await env.DB.prepare(
+    "SELECT meta FROM wallet_transactions WHERE user_id = 0 AND tx_type = 'shop_config' ORDER BY id DESC LIMIT 1"
+  ).first();
+  if (row && row.meta) {
+    try {
+      const parsed = JSON.parse(row.meta);
+      if (Array.isArray(parsed) && parsed.length) return parsed;
+    } catch {}
+  }
+  return DEFAULT_SHOP_ITEMS;
+}
 
 function ok(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -140,6 +153,11 @@ export default {
           return ok({ ok: true, user });
         }
 
+        if (url.pathname === "/api/shop" && request.method === "GET") {
+          const items = await getShopItems(env);
+          return ok({ ok: true, items });
+        }
+
         if (url.pathname === "/api/leaderboard" && request.method === "GET") {
           const { results: rewardRows } = await env.DB.prepare(
             "SELECT w.user_id, w.meta, u.username, u.free_match_used AS wins FROM wallet_transactions w JOIN users u ON w.user_id = u.id WHERE w.tx_type = 'coin_reward'"
@@ -185,7 +203,8 @@ export default {
 
         if (url.pathname === "/api/redeem" && request.method === "POST") {
           const { user_id, item_id, target } = await request.json();
-          const item = REDEEM_CATALOG[item_id];
+          const shopItems = await getShopItems(env);
+          const item = shopItems.find((x) => x.id === item_id);
           if (!item) return err("Invalid reward item");
           if (!user_id || !target || !target.trim()) return err("Game UID or Email required");
 
@@ -255,6 +274,29 @@ export default {
             return err("Unauthorized: Invalid or missing Admin Secret Key", 401);
           }
 
+          if (url.pathname === "/api/admin/shop" && request.method === "GET") {
+            const items = await getShopItems(env);
+            return ok({ ok: true, items });
+          }
+
+          if (url.pathname === "/api/admin/shop" && request.method === "POST") {
+            const { items } = await request.json();
+            if (!Array.isArray(items) || !items.length) return err("At least 1 shop item required");
+            const cleaned = items
+              .map((x, idx) => ({
+                id: String(x.id || `item_${Date.now()}_${idx}`).trim(),
+                name: String(x.name || "").trim(),
+                cost: Math.max(1, Math.floor(Number(x.cost || 0))),
+                icon: String(x.icon || "/icons/reward-play.png").trim()
+              }))
+              .filter((x) => x.name && x.cost > 0);
+            if (!cleaned.length) return err("Valid item name and coin price required");
+            await env.DB.prepare(
+              "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (0, 'shop_config', 0, ?)"
+            ).bind(JSON.stringify(cleaned)).run();
+            return ok({ ok: true, items: cleaned, message: "Redeem Shop updated!" });
+          }
+
           if (url.pathname === "/api/admin/verify" && request.method === "GET") {
             const { results } = await env.DB.prepare(
               "SELECT id, title, game, mode, 0 AS entry_fee, prize_pool, 0 AS commission_pct, max_slots, filled_slots, starts_at, room_id, room_password, status FROM tournaments ORDER BY id DESC"
@@ -279,25 +321,24 @@ export default {
           }
 
           if (url.pathname === "/api/admin/award-coins" && request.method === "POST") {
-            const { tournament_id, user_id, kills, rank } = await request.json();
+            const { tournament_id, user_id, kills, coins, is_winner } = await request.json();
             const killCount = Math.max(0, Math.floor(Number(kills || 0)));
-            const rankBonus = rank === "first" ? 50 : rank === "top3" ? 30 : 0;
-            const totalCoins = (killCount * 5) + rankBonus;
-            if (totalCoins <= 0) return err("Enter kills or select Top 3 / 1st Place");
+            const totalCoins = Math.max(0, Math.floor(Number(coins || 0)));
+            if (totalCoins <= 0 && killCount <= 0 && !is_winner) return err("Enter kills or coins to award");
 
             const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(Number(user_id)).first();
             if (!user) return err("User not found", 404);
 
-            const winInc = rank === "first" ? 1 : 0;
+            const winInc = is_winner ? 1 : 0;
             await env.DB.prepare(
               "UPDATE users SET winning_balance = winning_balance + ?, free_match_used = free_match_used + ? WHERE id = ?"
             ).bind(totalCoins, winInc, user.id).run();
 
             await env.DB.prepare(
               "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'coin_reward', ?, ?)"
-            ).bind(user.id, totalCoins, JSON.stringify({ tournament_id, kills: killCount, rank, totalCoins })).run();
+            ).bind(user.id, totalCoins, JSON.stringify({ tournament_id, kills: killCount, is_winner: Boolean(is_winner), totalCoins })).run();
 
-            if (rank === "first" && tournament_id) {
+            if (is_winner && tournament_id) {
               await env.DB.prepare("UPDATE tournaments SET status = 'completed' WHERE id = ?").bind(Number(tournament_id)).run();
             }
 

@@ -83,6 +83,15 @@
 
       <section class="panel-box">
         <div class="admin-head">
+          <h3>🛒 Edit Redeem Shop Prices &amp; Items</h3>
+          <button id="addShopItemBtn" class="btn-ghost" style="padding:5px 10px; font-size:0.78rem;">+ Add Item</button>
+        </div>
+        <div id="adminShopList" style="display:flex; flex-direction:column; gap:8px;"></div>
+        <button id="saveShopBtn" class="btn-primary">Save Shop Changes</button>
+      </section>
+
+      <section class="panel-box">
+        <div class="admin-head">
           <h3>🎁 Redeem Requests (<span id="redeemCount">0</span>)</h3>
           <button id="refreshRedeemsBtn" class="btn-ghost" style="padding:5px 10px; font-size:0.78rem;">Refresh</button>
         </div>
@@ -140,6 +149,7 @@
       renderAdminTournaments(data.tournaments || []);
       loadUsers();
       loadRedeems();
+      loadAdminShop();
     }
 
     async function loadRedeems() {
@@ -234,7 +244,7 @@
             <div>
               <div class="t-game">${t.game} • ${t.mode} • ${t.starts_at}</div>
               <h4 class="t-title">${t.title}</h4>
-              <div class="muted">Entry: FREE | 5/Kill • 30 Top 3 • 50 1st | Slots: ${t.filled_slots}/${t.max_slots}</div>
+              <div class="muted">Entry: FREE | Slots: ${t.filled_slots}/${t.max_slots}</div>
             </div>
             <span class="status-pill">${t.status}</span>
           </div>
@@ -277,14 +287,13 @@
               <span>${p.email}</span>
             </div>
           </div>
-          <div class="award-bar">
-            <input id="kills-${id}-${p.user_id}" type="number" min="0" value="0" placeholder="Kills" />
-            <select id="rank-${id}-${p.user_id}">
-              <option value="none">No Rank Bonus (0)</option>
-              <option value="top3">Top 3 (+30 Coins)</option>
-              <option value="first">1st Place (+50 Coins)</option>
-            </select>
-            <button class="btn-primary" onclick="awardCoins(${id}, ${p.user_id})">Award Coins</button>
+          <div class="award-bar" style="grid-template-columns:1fr 1fr auto auto;">
+            <input id="kills-${id}-${p.user_id}" type="number" min="0" placeholder="Kills" />
+            <input id="coins-${id}-${p.user_id}" type="number" min="0" placeholder="Coins" />
+            <label style="display:flex; align-items:center; gap:4px; font-size:0.78rem; color:#cbd5e1;">
+              <input id="win-${id}-${p.user_id}" type="checkbox" style="width:auto;" /> 1st
+            </label>
+            <button class="btn-primary" onclick="awardCoins(${id}, ${p.user_id})">Award</button>
           </div>
         </div>
       `).join("");
@@ -292,8 +301,9 @@
 
     window.awardCoins = async (tournament_id, user_id) => {
       const kills = Number(document.getElementById(`kills-${tournament_id}-${user_id}`).value || 0);
-      const rank = document.getElementById(`rank-${tournament_id}-${user_id}`).value;
-      const res = await api("/api/admin/award-coins", "POST", { tournament_id, user_id, kills, rank });
+      const coins = Number(document.getElementById(`coins-${tournament_id}-${user_id}`).value || 0);
+      const is_winner = document.getElementById(`win-${tournament_id}-${user_id}`).checked;
+      const res = await api("/api/admin/award-coins", "POST", { tournament_id, user_id, kills, coins, is_winner });
       if (!res.ok) return toast(res.error);
       toast(`+${res.coins_awarded} Coins awarded to ${res.username}!`);
       loadUsers();
@@ -350,6 +360,66 @@
     document.getElementById("userSearch").addEventListener("input", renderUsers);
     document.getElementById("refreshUsersBtn").onclick = loadUsers;
     document.getElementById("refreshRedeemsBtn").onclick = loadRedeems;
+
+    let shopItems = [];
+
+    async function loadAdminShop() {
+      const data = await api("/api/admin/shop");
+      if (!data.ok) return;
+      shopItems = data.items || [];
+      renderAdminShop();
+    }
+
+    function renderAdminShop() {
+      const box = document.getElementById("adminShopList");
+      box.innerHTML = shopItems.map((it, idx) => `
+        <div class="player-row">
+          <div class="award-bar" style="grid-template-columns:1fr 90px;">
+            <input id="sname-${idx}" type="text" value="${it.name}" placeholder="Reward Name" />
+            <input id="scost-${idx}" type="number" min="1" value="${it.cost}" placeholder="Coins" />
+          </div>
+          <div class="award-bar" style="grid-template-columns:1fr auto;">
+            <select id="sicon-${idx}">
+              <option value="/icons/reward-play.png" ${it.icon === "/icons/reward-play.png" ? "selected" : ""}>Play Card Icon</option>
+              <option value="/icons/reward-uc.png" ${it.icon === "/icons/reward-uc.png" ? "selected" : ""}>BGMI UC Coins Icon</option>
+              <option value="/icons/reward-diamond.png" ${it.icon === "/icons/reward-diamond.png" ? "selected" : ""}>FF Diamond Icon</option>
+              <option value="/icons/reward-vip.png" ${it.icon === "/icons/reward-vip.png" ? "selected" : ""}>VIP Pass Icon</option>
+            </select>
+            <button class="btn-danger" onclick="removeShopItem(${idx})">Remove</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    window.removeShopItem = (idx) => {
+      syncShopDraft();
+      shopItems.splice(idx, 1);
+      renderAdminShop();
+    };
+
+    function syncShopDraft() {
+      shopItems = shopItems.map((it, idx) => ({
+        id: it.id,
+        name: (document.getElementById(`sname-${idx}`)?.value || "").trim(),
+        cost: Number(document.getElementById(`scost-${idx}`)?.value || 0),
+        icon: document.getElementById(`sicon-${idx}`)?.value || "/icons/reward-play.png"
+      }));
+    }
+
+    document.getElementById("addShopItemBtn").onclick = () => {
+      syncShopDraft();
+      shopItems.push({ id: `item_${Date.now()}`, name: "New Reward", cost: 200, icon: "/icons/reward-diamond.png" });
+      renderAdminShop();
+    };
+
+    document.getElementById("saveShopBtn").onclick = async () => {
+      syncShopDraft();
+      const res = await api("/api/admin/shop", "POST", { items: shopItems });
+      if (!res.ok) return toast(res.error);
+      shopItems = res.items;
+      renderAdminShop();
+      toast("Redeem Shop saved!");
+    };
 
     if (adminKey) loadAdminData();
   </script>
