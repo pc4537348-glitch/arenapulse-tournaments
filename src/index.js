@@ -212,6 +212,16 @@ export default {
             return ok({ ok: true, message: "Room ID & Password updated!" });
           }
 
+          if (url.pathname === "/api/admin/delete" && request.method === "POST") {
+            const { tournament_id } = await request.json();
+            const tid = Number(tournament_id);
+            if (!tid) return err("tournament_id required");
+
+            await env.DB.prepare("DELETE FROM registrations WHERE tournament_id = ?").bind(tid).run();
+            await env.DB.prepare("DELETE FROM tournaments WHERE id = ?").bind(tid).run();
+            return ok({ ok: true, message: "Tournament deleted!" });
+          }
+
           if (url.pathname === "/api/admin/settle" && request.method === "POST") {
             const { tournament_id, winner_phone, winner_user_id } = await request.json();
             const tourney = await env.DB.prepare("SELECT * FROM tournaments WHERE id = ?").bind(tournament_id).first();

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0b0f19" />
   <title>ArenaPulse — Secure Admin Panel</title>
+  <link rel="manifest" href="/admin-manifest.json" />
+  <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="stylesheet" href="/styles.css" />
   <style>
     .admin-wrap { max-width: 720px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
@@ -12,6 +14,7 @@
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .room-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; }
     .status-pill { font-size: 0.72rem; padding: 3px 8px; border-radius: 999px; background: rgba(0,229,255,0.12); color: var(--cyan); text-transform: uppercase; font-weight: 700; }
+    .btn-danger { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.45); padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
     @media (max-width: 540px) { .grid-2, .room-row { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -28,7 +31,6 @@
   </header>
 
   <main class="admin-wrap">
-    <!-- Admin Login Gate -->
     <section id="authGate" class="panel-box">
       <h3>🔐 Admin Authentication</h3>
       <p class="muted">Enter your Cloudflare <code>ADMIN_SECRET</code> key to manage tournaments and Room IDs.</p>
@@ -36,7 +38,6 @@
       <button id="unlockBtn" class="btn-primary">Unlock Admin Panel</button>
     </section>
 
-    <!-- Admin Dashboard (Hidden until unlocked) -->
     <div id="adminDash" class="hidden" style="display:flex; flex-direction:column; gap:16px;">
       <section class="panel-box">
         <div class="admin-head">
@@ -131,6 +132,10 @@
 
     function renderAdminTournaments(items) {
       const list = document.getElementById("adminList");
+      if (!items.length) {
+        list.innerHTML = `<p class="muted">No tournaments yet. Create one above!</p>`;
+        return;
+      }
       list.innerHTML = items.map((t) => `
         <div class="t-card">
           <div class="t-top">
@@ -149,6 +154,7 @@
           <div class="room-row" style="margin-top:10px;">
             <input id="win-${t.id}" type="tel" placeholder="Winner Phone Number" />
             <button class="btn-ghost" onclick="settleMatch(${t.id})">Settle & Take ${t.commission_pct}% Fee</button>
+            <button class="btn-danger" onclick="deleteTourney(${t.id})">Delete</button>
           </div>
         </div>
       `).join("");
@@ -170,6 +176,14 @@
       const res = await api("/api/admin/settle", "POST", { tournament_id: id, winner_phone });
       if (!res.ok) return toast(res.error);
       toast(`Settled! Commission: ₹${res.commission_taken}, Winner Paid: ₹${res.winner_payout}`);
+      loadAdminData();
+    };
+
+    window.deleteTourney = async (id) => {
+      if (!confirm("Delete this tournament permanently?")) return;
+      const res = await api("/api/admin/delete", "POST", { tournament_id: id });
+      if (!res.ok) return toast(res.error);
+      toast("Tournament deleted!");
       loadAdminData();
     };
 
