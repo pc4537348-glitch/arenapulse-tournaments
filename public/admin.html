@@ -152,7 +152,7 @@
             <button class="btn-primary" onclick="saveRoom(${t.id})">Save Room</button>
           </div>
           <div class="room-row" style="margin-top:10px;">
-            <input id="win-${t.id}" type="tel" placeholder="Winner Phone Number" />
+            <input id="win-${t.id}" type="text" placeholder="Winner Email or Phone" />
             <button class="btn-ghost" onclick="settleMatch(${t.id})">Settle & Take ${t.commission_pct}% Fee</button>
             <button class="btn-danger" onclick="deleteTourney(${t.id})">Delete</button>
           </div>
@@ -172,7 +172,7 @@
 
     window.settleMatch = async (id) => {
       const winner_phone = document.getElementById(`win-${id}`).value.trim();
-      if (!winner_phone) return toast("Enter winner's 10-digit phone number");
+      if (!winner_phone) return toast("Enter winner's Email or Phone");
       const res = await api("/api/admin/settle", "POST", { tournament_id: id, winner_phone });
       if (!res.ok) return toast(res.error);
       toast(`Settled! Commission: ₹${res.commission_taken}, Winner Paid: ₹${res.winner_payout}`);

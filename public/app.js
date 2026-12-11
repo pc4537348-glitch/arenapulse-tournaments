@@ -6,8 +6,7 @@ const state = {
   user: JSON.parse(localStorage.getItem("ap_user") || "null"),
   tournaments: [],
   filter: "ALL",
-  selectedTournament: null,
-  confirmationResult: null
+  selectedTournament: null
 };
 
 const hasFirebase = Boolean(
@@ -18,6 +17,14 @@ const hasFirebase = Boolean(
 
 if (hasFirebase && window.firebase) {
   firebase.initializeApp(window.FIREBASE_CONFIG);
+  // Handle Google Sign-In redirect result if popup fell back to redirect
+  firebase.auth().getRedirectResult().then((result) => {
+    if (result && result.user) {
+      result.user.getIdToken().then((idToken) => {
+        completeGoogleLogin(result.user.email, result.user.displayName, idToken);
+      });
+    }
+  }).catch(() => {});
 }
 
 function toast(msg) {
@@ -43,6 +50,7 @@ function syncUserUI() {
   } else {
     loginBtn.textContent = "Login";
     walletTotal.textContent = "₹0";
+    localStorage.removeItem("ap_user");
   }
 }
 
@@ -138,58 +146,50 @@ document.getElementById("closeWalletBtn").onclick = () => document.getElementByI
 document.getElementById("cancelJoinBtn").onclick = () => document.getElementById("joinModal").classList.add("hidden");
 document.getElementById("closeRoomBtn").onclick = () => document.getElementById("roomModal").classList.add("hidden");
 
-async function completeBackendLogin(phone, username, firebase_id_token = null) {
+document.getElementById("logoutBtn").onclick = async () => {
+  if (hasFirebase && window.firebase) await firebase.auth().signOut().catch(() => {});
+  state.user = null;
+  syncUserUI();
+  document.getElementById("walletModal").classList.add("hidden");
+  toast("Logged out");
+};
+
+async function completeGoogleLogin(email, displayName, firebase_id_token) {
+  const customTag = document.getElementById("usernameInput").value.trim();
   const fp = btoa(navigator.userAgent + screen.width + screen.height).slice(0, 24);
   const res = await fetch("/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ phone, username, device_fp: fp, firebase_id_token })
+    body: JSON.stringify({
+      email,
+      username: customTag || displayName,
+      device_fp: fp,
+      firebase_id_token
+    })
   });
   const data = await res.json();
   if (!data.ok) return toast(data.error);
   state.user = data.user;
   syncUserUI();
   document.getElementById("loginModal").classList.add("hidden");
-  toast("Verified & Logged in!");
+  toast("Signed in with Google!");
 }
 
-document.getElementById("sendOtpBtn").onclick = async () => {
-  const phone = document.getElementById("phoneInput").value.trim();
-  const username = document.getElementById("usernameInput").value.trim();
-  if (phone.length < 10) return toast("Enter a valid 10-digit phone number");
-
-  if (!hasFirebase) {
-    // Fallback until Firebase keys are added in public/firebase-config.js
-    return completeBackendLogin(phone, username);
+document.getElementById("googleSignInBtn").onclick = async () => {
+  if (!hasFirebase || !window.firebase) {
+    return toast("Firebase config missing!");
   }
-
+  const provider = new firebase.auth.GoogleAuthProvider();
   try {
-    if (!window.recaptchaVerifier) {
-      window.recaptchaVerifier = new firebase.auth.RecaptchaVerifier("recaptcha-container", { size: "invisible" });
+    const result = await firebase.auth().signInWithPopup(provider);
+    const idToken = await result.user.getIdToken();
+    await completeGoogleLogin(result.user.email, result.user.displayName, idToken);
+  } catch (e) {
+    if (e.code === "auth/popup-blocked" || e.code === "auth/cancelled-popup-request") {
+      await firebase.auth().signInWithRedirect(provider);
+    } else {
+      toast(e.message || "Google Sign-In failed");
     }
-    const fullPhone = phone.startsWith("+") ? phone : `+91${phone}`;
-    state.confirmationResult = await firebase.auth().signInWithPhoneNumber(fullPhone, window.recaptchaVerifier);
-    document.getElementById("otpSection").classList.remove("hidden");
-    document.getElementById("sendOtpBtn").classList.add("hidden");
-    document.getElementById("verifyOtpBtn").classList.remove("hidden");
-    toast("OTP sent to +91" + phone);
-  } catch (e) {
-    toast(e.message || "Failed to send OTP");
-  }
-};
-
-document.getElementById("verifyOtpBtn").onclick = async () => {
-  const code = document.getElementById("otpInput").value.trim();
-  const phone = document.getElementById("phoneInput").value.trim();
-  const username = document.getElementById("usernameInput").value.trim();
-  if (!code || code.length < 6) return toast("Enter 6-digit OTP");
-
-  try {
-    const cred = await state.confirmationResult.confirm(code);
-    const idToken = await cred.user.getIdToken();
-    await completeBackendLogin(phone, username, idToken);
-  } catch (e) {
-    toast(e.message || "Invalid OTP");
   }
 };
 

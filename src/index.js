@@ -41,8 +41,7 @@ async function verifyFirebaseIdToken(idToken, projectId) {
   const now = Math.floor(Date.now() / 1000);
   if (payload.aud !== projectId) throw new Error("Token projectId mismatch");
   if (payload.iss !== `https://securetoken.google.com/${projectId}`) throw new Error("Token issuer mismatch");
-  if (payload.exp <= now) throw new Error("OTP session expired, please login again");
-  if (!payload.phone_number) throw new Error("Verified phone_number missing in token");
+  if (payload.exp <= now) throw new Error("Session expired, please sign in again");
 
   const jwksRes = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
   const { keys } = await jwksRes.json();
@@ -62,7 +61,10 @@ async function verifyFirebaseIdToken(idToken, projectId) {
   const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, signature, signedData);
   if (!valid) throw new Error("Invalid Firebase token signature");
 
-  return payload.phone_number;
+  return {
+    identifier: payload.email || payload.phone_number || payload.sub,
+    name: payload.name || ""
+  };
 }
 
 export default {
@@ -106,32 +108,32 @@ export default {
         }
 
         if (url.pathname === "/api/auth/login" && request.method === "POST") {
-          const { phone, username, device_fp, firebase_id_token } = await request.json();
-          let verifiedPhone = phone;
+          const { email, phone, username, device_fp, firebase_id_token } = await request.json();
+          let accountKey = (email || phone || "").trim().toLowerCase();
+          let displayName = (username || "").trim();
 
-          // When FIREBASE_PROJECT_ID is configured in Cloudflare Variables, enforce real Firebase OTP JWT
           if (env.FIREBASE_PROJECT_ID) {
-            if (!firebase_id_token) return err("Phone OTP verification required", 401);
-            verifiedPhone = await verifyFirebaseIdToken(firebase_id_token, env.FIREBASE_PROJECT_ID);
-          } else if (!verifiedPhone || verifiedPhone.length < 10) {
-            return err("Valid 10-digit phone number required");
+            if (!firebase_id_token) return err("Google Sign-In required", 401);
+            const verified = await verifyFirebaseIdToken(firebase_id_token, env.FIREBASE_PROJECT_ID);
+            accountKey = verified.identifier.toLowerCase();
+            if (!displayName && verified.name) displayName = verified.name;
+          } else if (!accountKey) {
+            return err("Email or phone required");
           }
 
-          // Normalize to last 10 digits if +91 prefix is present
-          const cleanPhone = verifiedPhone.replace(/\D/g, "").slice(-10);
-
-          let user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(cleanPhone).first();
+          let user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(accountKey).first();
           if (!user) {
             const fpUser = device_fp
               ? await env.DB.prepare("SELECT id FROM users WHERE device_fp = ? AND free_match_used = 1").bind(device_fp).first()
               : null;
             const freeUsed = fpUser ? 1 : 0;
+            const fallbackName = displayName || accountKey.split("@")[0] || "Player";
 
             await env.DB.prepare(
               "INSERT INTO users (phone, username, device_fp, free_match_used, deposit_balance, winning_balance) VALUES (?, ?, ?, ?, 100, 0)"
-            ).bind(cleanPhone, username || `Player_${cleanPhone.slice(-4)}`, device_fp || "", freeUsed).run();
+            ).bind(accountKey, fallbackName, device_fp || "", freeUsed).run();
 
-            user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(cleanPhone).first();
+            user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(accountKey).first();
           }
           return ok({ ok: true, user });
         }
@@ -151,7 +153,6 @@ export default {
             if (user.free_match_used === 1) {
               return err("Free ₹0 welcome match already used on this account!", 403);
             }
-            // Global Game UID Lock: prevent same Free Fire / BGMI UID claiming ₹0 match across multiple accounts
             const uidFreeUsed = await env.DB.prepare(
               "SELECT id FROM registrations WHERE game = ? AND game_uid = ? AND paid_amount = 0"
             ).bind(tourney.game, cleanUid).first();
@@ -293,7 +294,8 @@ export default {
 
             let winner = null;
             if (winner_phone) {
-              winner = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(winner_phone.trim()).first();
+              const key = winner_phone.trim().toLowerCase();
+              winner = await env.DB.prepare("SELECT * FROM users WHERE lower(phone) = ? OR lower(username) = ?").bind(key, key).first();
             } else if (winner_user_id) {
               winner = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(Number(winner_user_id)).first();
             }
