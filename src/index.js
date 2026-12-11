@@ -9,6 +9,13 @@ const JSON_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type, X-Admin-Key"
 };
 
+const REDEEM_CATALOG = {
+  play_10: { name: "₹10 Google Play Code", cost: 100 },
+  uc_60: { name: "60 BGMI UC / 80 FF Diamonds", cost: 500 },
+  play_50: { name: "₹50 Google Play Code", cost: 500 },
+  vip_1500: { name: "FF Weekly / 300 BGMI UC", cost: 1500 }
+};
+
 function ok(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
@@ -78,7 +85,7 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         if (url.pathname === "/api/health") {
-          return ok({ ok: true, service: "ArenaPulse Free Tournaments" });
+          return ok({ ok: true, service: "ArenaPulse Free Tournaments & Coins" });
         }
 
         if (url.pathname === "/api/tournaments" && request.method === "GET") {
@@ -133,6 +140,77 @@ export default {
           return ok({ ok: true, user });
         }
 
+        if (url.pathname === "/api/leaderboard" && request.method === "GET") {
+          const { results: rewardRows } = await env.DB.prepare(
+            "SELECT w.user_id, w.meta, u.username, u.free_match_used AS wins FROM wallet_transactions w JOIN users u ON w.user_id = u.id WHERE w.tx_type = 'coin_reward'"
+          ).all();
+
+          const killMap = {};
+          for (const row of rewardRows || []) {
+            let kills = 0;
+            try {
+              const parsed = JSON.parse(row.meta || "{}");
+              kills = Number(parsed.kills || 0);
+            } catch {
+              const m = String(row.meta || "").match(/(\d+)\s+Kills/i);
+              if (m) kills = Number(m[1]);
+            }
+            if (!killMap[row.user_id]) {
+              killMap[row.user_id] = { username: row.username, total_kills: 0, wins: row.wins || 0 };
+            }
+            killMap[row.user_id].total_kills += kills;
+          }
+          const top_kills = Object.values(killMap)
+            .filter((x) => x.total_kills > 0)
+            .sort((a, b) => b.total_kills - a.total_kills)
+            .slice(0, 20);
+
+          const { results: top_exchange } = await env.DB.prepare(
+            "SELECT u.username, SUM(ABS(w.amount)) AS total_exchanged FROM wallet_transactions w JOIN users u ON w.user_id = u.id WHERE w.tx_type IN ('redeem_pending', 'redeem_delivered') GROUP BY u.id ORDER BY total_exchanged DESC LIMIT 20"
+          ).all();
+
+          return ok({ ok: true, top_kills, top_exchange: top_exchange || [] });
+        }
+
+        if (url.pathname === "/api/user/profile" && request.method === "GET") {
+          const uid = Number(url.searchParams.get("user_id"));
+          if (!uid) return err("user_id required");
+          const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(uid).first();
+          if (!user) return err("User not found", 404);
+          const { results: redeems } = await env.DB.prepare(
+            "SELECT id, tx_type, amount, meta, created_at FROM wallet_transactions WHERE user_id = ? AND tx_type IN ('redeem_pending', 'redeem_delivered', 'redeem_rejected') ORDER BY id DESC LIMIT 20"
+          ).bind(uid).all();
+          return ok({ ok: true, user, redeems });
+        }
+
+        if (url.pathname === "/api/redeem" && request.method === "POST") {
+          const { user_id, item_id, target } = await request.json();
+          const item = REDEEM_CATALOG[item_id];
+          if (!item) return err("Invalid reward item");
+          if (!user_id || !target || !target.trim()) return err("Game UID or Email required");
+
+          const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(Number(user_id)).first();
+          if (!user) return err("User not found", 404);
+          if ((user.winning_balance || 0) < item.cost) {
+            return err(`Need ${item.cost} Coins (You have ${user.winning_balance || 0})`);
+          }
+
+          await env.DB.prepare("UPDATE users SET winning_balance = winning_balance - ? WHERE id = ?")
+            .bind(item.cost, user.id).run();
+
+          const meta = JSON.stringify({ item_id, item_name: item.name, target: target.trim(), note: "" });
+          await env.DB.prepare(
+            "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'redeem_pending', ?, ?)"
+          ).bind(user.id, -item.cost, meta).run();
+
+          const updatedUser = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
+          const { results: redeems } = await env.DB.prepare(
+            "SELECT id, tx_type, amount, meta, created_at FROM wallet_transactions WHERE user_id = ? AND tx_type IN ('redeem_pending', 'redeem_delivered', 'redeem_rejected') ORDER BY id DESC LIMIT 20"
+          ).bind(user.id).all();
+
+          return ok({ ok: true, user: updatedUser, redeems });
+        }
+
         if (url.pathname === "/api/tournaments/join" && request.method === "POST") {
           const { user_id, tournament_id, game_uid } = await request.json();
           if (!user_id || !tournament_id || !game_uid) {
@@ -177,27 +255,84 @@ export default {
             return err("Unauthorized: Invalid or missing Admin Secret Key", 401);
           }
 
+          if (url.pathname === "/api/admin/verify" && request.method === "GET") {
+            const { results } = await env.DB.prepare(
+              "SELECT id, title, game, mode, 0 AS entry_fee, prize_pool, 0 AS commission_pct, max_slots, filled_slots, starts_at, room_id, room_password, status FROM tournaments ORDER BY id DESC"
+            ).all();
+            return ok({ ok: true, tournaments: results });
+          }
+
           if (url.pathname === "/api/admin/players" && request.method === "GET") {
             const tid = Number(url.searchParams.get("tournament_id"));
             if (!tid) return err("tournament_id required");
             const { results } = await env.DB.prepare(
-              "SELECT r.id, r.game, r.game_uid, r.created_at, u.username, u.phone AS email, u.free_match_used AS wins FROM registrations r JOIN users u ON r.user_id = u.id WHERE r.tournament_id = ? ORDER BY r.id DESC"
+              "SELECT r.id, r.user_id, r.game, r.game_uid, r.created_at, u.username, u.phone AS email, u.free_match_used AS wins FROM registrations r JOIN users u ON r.user_id = u.id WHERE r.tournament_id = ? ORDER BY r.id DESC"
             ).bind(tid).all();
             return ok({ ok: true, players: results });
           }
 
           if (url.pathname === "/api/admin/users" && request.method === "GET") {
             const { results } = await env.DB.prepare(
-              "SELECT id, username, phone AS email, free_match_used AS wins, winning_balance AS rewards, created_at FROM users ORDER BY id DESC LIMIT 200"
+              "SELECT id, username, phone AS email, free_match_used AS wins, winning_balance AS coins, created_at FROM users ORDER BY id DESC LIMIT 200"
             ).all();
             return ok({ ok: true, users: results });
           }
 
-          if (url.pathname === "/api/admin/verify" && request.method === "GET") {
+          if (url.pathname === "/api/admin/award-coins" && request.method === "POST") {
+            const { tournament_id, user_id, kills, rank } = await request.json();
+            const killCount = Math.max(0, Math.floor(Number(kills || 0)));
+            const rankBonus = rank === "first" ? 50 : rank === "top3" ? 30 : 0;
+            const totalCoins = (killCount * 5) + rankBonus;
+            if (totalCoins <= 0) return err("Enter kills or select Top 3 / 1st Place");
+
+            const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(Number(user_id)).first();
+            if (!user) return err("User not found", 404);
+
+            const winInc = rank === "first" ? 1 : 0;
+            await env.DB.prepare(
+              "UPDATE users SET winning_balance = winning_balance + ?, free_match_used = free_match_used + ? WHERE id = ?"
+            ).bind(totalCoins, winInc, user.id).run();
+
+            await env.DB.prepare(
+              "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'coin_reward', ?, ?)"
+            ).bind(user.id, totalCoins, JSON.stringify({ tournament_id, kills: killCount, rank, totalCoins })).run();
+
+            if (rank === "first" && tournament_id) {
+              await env.DB.prepare("UPDATE tournaments SET status = 'completed' WHERE id = ?").bind(Number(tournament_id)).run();
+            }
+
+            return ok({ ok: true, coins_awarded: totalCoins, username: user.username });
+          }
+
+          if (url.pathname === "/api/admin/redeems" && request.method === "GET") {
             const { results } = await env.DB.prepare(
-              "SELECT id, title, game, mode, 0 AS entry_fee, prize_pool, 0 AS commission_pct, max_slots, filled_slots, starts_at, room_id, room_password, status FROM tournaments ORDER BY id DESC"
+              "SELECT w.id, w.user_id, w.tx_type, w.amount, w.meta, w.created_at, u.username, u.phone AS email FROM wallet_transactions w JOIN users u ON w.user_id = u.id WHERE w.tx_type IN ('redeem_pending', 'redeem_delivered', 'redeem_rejected') ORDER BY CASE WHEN w.tx_type = 'redeem_pending' THEN 0 ELSE 1 END, w.id DESC LIMIT 100"
             ).all();
-            return ok({ ok: true, tournaments: results });
+            return ok({ ok: true, redeems: results });
+          }
+
+          if (url.pathname === "/api/admin/redeems/action" && request.method === "POST") {
+            const { tx_id, action, note } = await request.json();
+            const tx = await env.DB.prepare("SELECT * FROM wallet_transactions WHERE id = ?").bind(Number(tx_id)).first();
+            if (!tx || tx.tx_type !== "redeem_pending") return err("Pending redeem request not found");
+
+            let info = {};
+            try { info = JSON.parse(tx.meta || "{}"); } catch {}
+            info.note = (note || "").trim();
+
+            if (action === "deliver") {
+              await env.DB.prepare("UPDATE wallet_transactions SET tx_type = 'redeem_delivered', meta = ? WHERE id = ?")
+                .bind(JSON.stringify(info), tx.id).run();
+              return ok({ ok: true, message: "Marked as Delivered!" });
+            } else if (action === "reject") {
+              const refund = Math.abs(tx.amount);
+              await env.DB.prepare("UPDATE users SET winning_balance = winning_balance + ? WHERE id = ?")
+                .bind(refund, tx.user_id).run();
+              await env.DB.prepare("UPDATE wallet_transactions SET tx_type = 'redeem_rejected', meta = ? WHERE id = ?")
+                .bind(JSON.stringify(info), tx.id).run();
+              return ok({ ok: true, message: `Rejected & refunded ${refund} Coins` });
+            }
+            return err("Invalid action");
           }
 
           if (url.pathname === "/api/admin/tournaments" && request.method === "POST") {
@@ -241,41 +376,6 @@ export default {
             await env.DB.prepare("DELETE FROM registrations WHERE tournament_id = ?").bind(tid).run();
             await env.DB.prepare("DELETE FROM tournaments WHERE id = ?").bind(tid).run();
             return ok({ ok: true, message: "Tournament deleted!" });
-          }
-
-          if (url.pathname === "/api/admin/settle" && request.method === "POST") {
-            const { tournament_id, winner_phone, winner_user_id } = await request.json();
-            const tourney = await env.DB.prepare("SELECT * FROM tournaments WHERE id = ?").bind(tournament_id).first();
-            if (!tourney) return err("Tournament not found", 404);
-
-            let winner = null;
-            if (winner_phone) {
-              const key = winner_phone.trim().toLowerCase();
-              winner = await env.DB.prepare("SELECT * FROM users WHERE lower(phone) = ? OR lower(username) = ?").bind(key, key).first();
-            } else if (winner_user_id) {
-              winner = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(Number(winner_user_id)).first();
-            }
-            if (!winner) return err("Winner user not found", 404);
-
-            const reward = Number(tourney.prize_pool || 0);
-
-            await env.DB.prepare(
-              "UPDATE users SET winning_balance = winning_balance + ?, free_match_used = free_match_used + 1 WHERE id = ?"
-            ).bind(reward, winner.id).run();
-
-            await env.DB.prepare("UPDATE tournaments SET status = 'completed' WHERE id = ?").bind(tourney.id).run();
-
-            if (reward > 0) {
-              await env.DB.prepare(
-                "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'winning_credit', ?, ?)"
-              ).bind(winner.id, reward, `Won ${tourney.title}`).run();
-            }
-
-            return ok({
-              ok: true,
-              winner_payout: reward,
-              winner_username: winner.username
-            });
           }
         }
 

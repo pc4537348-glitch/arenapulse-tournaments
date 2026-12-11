@@ -4,11 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0f19" />
-  <title>ArenaPulse — Free Esports Tournaments</title>
+  <title>ArenaPulse — Free Esports &amp; ArenaCoins</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .main-nav { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+    .nav-btn { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #cbd5e1; padding: 10px 8px; border-radius: 12px; font-weight: 700; font-size: 0.85rem; cursor: pointer; text-align: center; }
+    .nav-btn.active { background: linear-gradient(135deg, rgba(0,229,255,0.2), rgba(59,130,246,0.2)); border-color: #00e5ff; color: #fff; }
+    .redeem-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+    .redeem-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); }
+    .redeem-item strong { display: block; font-size: 0.92rem; color: #f8fafc; }
+    .redeem-item span { font-size: 0.78rem; color: #94a3b8; }
+    .hist-pill { font-size: 0.7rem; padding: 3px 8px; border-radius: 999px; font-weight: 700; text-transform: uppercase; flex-shrink: 0; }
+    .hist-pending { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    .hist-delivered { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+    .hist-rejected { background: rgba(239, 68, 68, 0.16); color: #f87171; }
+    .lb-row { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-radius: 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); }
+    .lb-rank { width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.85rem; background: rgba(0,229,255,0.14); color: #00e5ff; flex-shrink: 0; }
+    .lb-rank.top1 { background: rgba(250,204,21,0.2); color: #facc15; }
+    .lb-rank.top2 { background: rgba(203,213,225,0.2); color: #e2e8f0; }
+    .lb-rank.top3 { background: rgba(251,146,60,0.2); color: #fb923c; }
+  </style>
 </head>
 <body>
   <header class="topbar">
@@ -21,8 +39,8 @@
     </div>
     <div class="top-actions">
       <button id="profileBtn" class="pill-btn">
-        <span>🏆</span>
-        <span id="winsBadge">0 Wins</span>
+        <span>🪙</span>
+        <span id="coinsBadge">0 Coins</span>
       </button>
       <button id="loginBtn" class="pill-btn accent">Login</button>
     </div>
@@ -30,24 +48,104 @@
 
   <main class="container">
     <section class="hero-banner">
-      <div class="hero-badge">🏆 100% FREE TO PLAY</div>
-      <h2>Free Esports Tournaments: <span class="neon-gold">₹0 ENTRY</span></h2>
-      <p>Join daily Free Fire, BGMI &amp; CODM custom rooms for free! Compete with your squad, win sponsored rewards &amp; climb the leaderboard.</p>
+      <div class="hero-badge">🪙 FREE TO PLAY • EARN REWARDS</div>
+      <h2>Play Free &amp; Earn <span class="neon-gold">ARENA COINS</span></h2>
+      <p>Join ₹0 Free Fire, BGMI &amp; CODM tournaments! Earn 5 Coins per Kill, 30 Coins for Top 3 &amp; 50 Coins for 1st Place.</p>
       <div class="hero-stats">
-        <div><strong>₹0</strong><span>Entry Fee</span></div>
-        <div><strong>Live</strong><span>Room ID Drop</span></div>
-        <div><strong>Google + UID</strong><span>Fair Play</span></div>
+        <div><strong>5 Coins</strong><span>Per Kill</span></div>
+        <div><strong>30 Coins</strong><span>Top 3</span></div>
+        <div><strong>50 Coins</strong><span>1st Place</span></div>
       </div>
     </section>
 
-    <div class="filter-tabs" id="gameFilters">
-      <button class="tab active" data-game="ALL">All Games</button>
-      <button class="tab" data-game="Free Fire">Free Fire</button>
-      <button class="tab" data-game="BGMI">BGMI</button>
-      <button class="tab" data-game="CODM">CODM</button>
+    <nav class="main-nav">
+      <button class="nav-btn active" data-view="tournaments">🎮 Matches</button>
+      <button class="nav-btn" data-view="shop">🛒 Shop</button>
+      <button class="nav-btn" data-view="leaderboard">🏆 Ranks</button>
+    </nav>
+
+    <!-- View 1: Tournaments -->
+    <div id="viewTournaments">
+      <div class="filter-tabs" id="gameFilters">
+        <button class="tab active" data-game="ALL">All Games</button>
+        <button class="tab" data-game="Free Fire">Free Fire</button>
+        <button class="tab" data-game="BGMI">BGMI</button>
+        <button class="tab" data-game="CODM">CODM</button>
+      </div>
+      <section id="tournamentList" class="tournament-grid"></section>
     </div>
 
-    <section id="tournamentList" class="tournament-grid"></section>
+    <!-- View 2: Redeem Shop -->
+    <div id="viewShop" class="hidden">
+      <div class="t-card">
+        <div class="t-top">
+          <div>
+            <h3 class="t-title">🛒 ArenaCoins Redeem Shop</h3>
+            <p class="muted" style="margin-top:4px;">Your Balance: <strong id="shopCoins" style="color:#facc15;">0 Coins</strong></p>
+          </div>
+        </div>
+        <div style="margin-top:10px;">
+          <label>Your Game UID or Email (for reward delivery)</label>
+          <input id="redeemTargetInput" type="text" placeholder="e.g. FF/BGMI UID or email@gmail.com" />
+        </div>
+        <div class="redeem-list" id="redeemCatalog">
+          <div class="redeem-item">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <img src="/icons/reward-play.png" alt="Play Code" style="width:48px; height:48px; border-radius:10px; object-fit:cover; flex-shrink:0;" />
+              <div>
+                <strong>₹10 Google Play Code</strong>
+                <span>100 Coins</span>
+              </div>
+            </div>
+            <button class="btn-primary" style="padding:8px 14px; font-size:0.82rem;" onclick="redeemItem('play_10', 100, '₹10 Google Play Code')">Redeem</button>
+          </div>
+          <div class="redeem-item">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <img src="/icons/reward-uc.png" alt="UC & Diamonds" style="width:48px; height:48px; border-radius:10px; object-fit:cover; flex-shrink:0;" />
+              <div>
+                <strong>60 BGMI UC / 80 FF Diamonds</strong>
+                <span>500 Coins</span>
+              </div>
+            </div>
+            <button class="btn-primary" style="padding:8px 14px; font-size:0.82rem;" onclick="redeemItem('uc_60', 500, '60 BGMI UC / 80 FF Diamonds')">Redeem</button>
+          </div>
+          <div class="redeem-item">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <img src="/icons/reward-diamond.png" alt="Play Code 50" style="width:48px; height:48px; border-radius:10px; object-fit:cover; flex-shrink:0;" />
+              <div>
+                <strong>₹50 Google Play Code</strong>
+                <span>500 Coins</span>
+              </div>
+            </div>
+            <button class="btn-primary" style="padding:8px 14px; font-size:0.82rem;" onclick="redeemItem('play_50', 500, '₹50 Google Play Code')">Redeem</button>
+          </div>
+          <div class="redeem-item">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <img src="/icons/reward-vip.png" alt="VIP Pass" style="width:48px; height:48px; border-radius:10px; object-fit:cover; flex-shrink:0;" />
+              <div>
+                <strong>FF Weekly / 300 BGMI UC</strong>
+                <span>1500 Coins</span>
+              </div>
+            </div>
+            <button class="btn-primary" style="padding:8px 14px; font-size:0.82rem;" onclick="redeemItem('vip_1500', 1500, 'FF Weekly / 300 BGMI UC')">Redeem</button>
+          </div>
+        </div>
+
+        <div style="margin-top:16px;">
+          <strong style="font-size:0.88rem; color:#cbd5e1;">My Redeem History</strong>
+          <div id="myRedeemHistory" class="redeem-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- View 3: Leaderboard -->
+    <div id="viewLeaderboard" class="hidden">
+      <div class="filter-tabs" id="lbFilters">
+        <button class="tab active" data-lb="kills">🔥 Highest Kills</button>
+        <button class="tab" data-lb="exchange">🪙 Highest Coin Exchange</button>
+      </div>
+      <div id="leaderboardList" class="redeem-list"></div>
+    </div>
   </main>
 
   <!-- Join Tournament Modal -->
@@ -79,7 +177,7 @@
   <div id="loginModal" class="modal hidden">
     <div class="modal-box">
       <h3>🎮 Player Sign-In</h3>
-      <p class="muted">Sign in once with Google to join free tournaments and view Room ID &amp; Password.</p>
+      <p class="muted">Sign in with Google to join ₹0 tournaments, earn ArenaCoins &amp; redeem rewards.</p>
       <label>Gamer Tag (Optional)</label>
       <input id="usernameInput" type="text" placeholder="e.g. ShadowSlayer" />
       <button id="googleSignInBtn" class="btn-primary" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:12px;">
@@ -97,18 +195,18 @@
       <h3>🏆 Player Profile</h3>
       <p id="profileIdentity" class="muted" style="margin-bottom:8px;"></p>
       <div class="wallet-cards">
+        <div class="w-card win">
+          <span>ArenaCoins</span>
+          <strong id="profileCoins">0</strong>
+        </div>
         <div class="w-card">
-          <span>Matches Won</span>
+          <span>1st Place Wins</span>
           <strong id="profileWins">0</strong>
         </div>
-        <div class="w-card win">
-          <span>Sponsored Rewards</span>
-          <strong id="profileRewards">₹0</strong>
-        </div>
       </div>
-      <div class="modal-actions">
+      <div class="modal-actions" style="margin-top:12px;">
         <button id="logoutBtn" class="btn-ghost" style="color:#f87171;">Logout</button>
-        <button id="closeProfileBtn" class="btn-primary">Done</button>
+        <button id="goShopBtn" class="btn-primary">Open Shop</button>
       </div>
     </div>
   </div>

@@ -16,10 +16,12 @@
     .status-pill { font-size: 0.72rem; padding: 3px 8px; border-radius: 999px; background: rgba(0,229,255,0.12); color: var(--cyan); text-transform: uppercase; font-weight: 700; }
     .btn-danger { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.45); padding: 9px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
     .players-box { margin-top: 10px; padding: 10px; border-radius: 12px; background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
-    .player-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); font-size: 0.85rem; }
+    .player-row { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,0.03); font-size: 0.85rem; }
+    .player-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .player-row strong { display: block; color: #f8fafc; }
     .player-row span { font-size: 0.76rem; color: #94a3b8; word-break: break-all; }
-    @media (max-width: 540px) { .grid-2, .room-row { grid-template-columns: 1fr; } }
+    .award-bar { display: grid; grid-template-columns: 80px 1fr auto; gap: 6px; align-items: center; }
+    @media (max-width: 540px) { .grid-2, .room-row, .award-bar { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -28,7 +30,7 @@
       <img src="/icons/icon-192.png" alt="ArenaPulse" class="brand-logo" />
       <div>
         <h1>ArenaPulse Admin</h1>
-        <span class="subtitle">Free Tournament Control</span>
+        <span class="subtitle">Coins &amp; Redeem Control</span>
       </div>
     </div>
     <a href="/" class="pill-btn" style="text-decoration:none;">← App</a>
@@ -37,7 +39,7 @@
   <main class="admin-wrap">
     <section id="authGate" class="panel-box">
       <h3>🔐 Admin Authentication</h3>
-      <p class="muted">Enter your Cloudflare <code>ADMIN_SECRET</code> key to manage free tournaments and view players.</p>
+      <p class="muted">Enter your Cloudflare <code>ADMIN_SECRET</code> key to manage tournaments, award coins, and fulfill redeems.</p>
       <input id="adminKeyInput" type="password" placeholder="Enter Admin Secret Key" />
       <button id="unlockBtn" class="btn-primary">Unlock Admin Panel</button>
     </section>
@@ -63,21 +65,28 @@
         </div>
         <div class="grid-2">
           <div>
-            <label class="muted">Sponsored Reward (₹, Optional)</label>
-            <input id="tPool" type="number" value="0" min="0" />
-          </div>
-          <div>
             <label class="muted">Max Slots</label>
             <input id="tSlots" type="number" value="48" min="2" />
           </div>
+          <div>
+            <label class="muted">Start Time</label>
+            <input id="tStarts" type="text" placeholder="e.g. Today, 9:30 PM IST" />
+          </div>
         </div>
-        <input id="tStarts" type="text" placeholder="Start Time (e.g. Today, 9:30 PM IST)" />
         <button id="createBtn" class="btn-primary">Create Free Tournament</button>
       </section>
 
       <section class="panel-box">
-        <h3>🎮 Manage Tournaments &amp; Room IDs</h3>
+        <h3>🎮 Tournaments, Room IDs &amp; Coin Awards</h3>
         <div id="adminList" style="display:flex; flex-direction:column; gap:12px;"></div>
+      </section>
+
+      <section class="panel-box">
+        <div class="admin-head">
+          <h3>🎁 Redeem Requests (<span id="redeemCount">0</span>)</h3>
+          <button id="refreshRedeemsBtn" class="btn-ghost" style="padding:5px 10px; font-size:0.78rem;">Refresh</button>
+        </div>
+        <div id="redeemList" style="display:flex; flex-direction:column; gap:8px;"></div>
       </section>
 
       <section class="panel-box">
@@ -130,7 +139,54 @@
       document.getElementById("adminDash").classList.remove("hidden");
       renderAdminTournaments(data.tournaments || []);
       loadUsers();
+      loadRedeems();
     }
+
+    async function loadRedeems() {
+      const data = await api("/api/admin/redeems");
+      if (!data.ok) return;
+      const items = data.redeems || [];
+      const pending = items.filter((r) => r.tx_type === "redeem_pending").length;
+      document.getElementById("redeemCount").textContent = String(pending);
+      const box = document.getElementById("redeemList");
+      if (!items.length) {
+        box.innerHTML = `<p class="muted">No redeem requests yet.</p>`;
+        return;
+      }
+      box.innerHTML = items.map((r) => {
+        let info = {};
+        try { info = JSON.parse(r.meta || "{}"); } catch {}
+        const isPending = r.tx_type === "redeem_pending";
+        const statusText = r.tx_type.replace("redeem_", "").toUpperCase();
+        return `
+          <div class="player-row">
+            <div class="player-top">
+              <div>
+                <strong>${info.item_name || "Reward"} (${Math.abs(r.amount)} 🪙)</strong>
+                <span>${r.username} (${r.email}) • Target: ${info.target || ""}</span>
+              </div>
+              <span class="status-pill">${statusText}</span>
+            </div>
+            ${isPending ? `
+              <div class="award-bar" style="grid-template-columns:1fr auto auto;">
+                <input id="rnote-${r.id}" type="text" placeholder="Code or delivery note (optional)" />
+                <button class="btn-primary" onclick="handleRedeem(${r.id}, 'deliver')">Deliver</button>
+                <button class="btn-danger" onclick="handleRedeem(${r.id}, 'reject')">Reject</button>
+              </div>
+            ` : (info.note ? `<span>Note: ${info.note}</span>` : "")}
+          </div>
+        `;
+      }).join("");
+    }
+
+    window.handleRedeem = async (tx_id, action) => {
+      const note = (document.getElementById(`rnote-${tx_id}`)?.value || "").trim();
+      const res = await api("/api/admin/redeems/action", "POST", { tx_id, action, note });
+      if (!res.ok) return toast(res.error);
+      toast(res.message);
+      loadRedeems();
+      loadUsers();
+    };
 
     async function loadUsers() {
       const data = await api("/api/admin/users");
@@ -152,13 +208,15 @@
       }
       box.innerHTML = filtered.map((u) => `
         <div class="player-row">
-          <div>
-            <strong>${u.username}</strong>
-            <span>${u.email}</span>
-          </div>
-          <div style="text-align:right; flex-shrink:0;">
-            <strong>🏆 ${u.wins || 0} Wins</strong>
-            <span>₹${u.rewards || 0}</span>
+          <div class="player-top">
+            <div>
+              <strong>${u.username}</strong>
+              <span>${u.email}</span>
+            </div>
+            <div style="text-align:right; flex-shrink:0;">
+              <strong>🪙 ${u.coins || 0} Coins</strong>
+              <span>🏆 ${u.wins || 0} Wins</span>
+            </div>
           </div>
         </div>
       `).join("");
@@ -176,7 +234,7 @@
             <div>
               <div class="t-game">${t.game} • ${t.mode} • ${t.starts_at}</div>
               <h4 class="t-title">${t.title}</h4>
-              <div class="muted">Entry: FREE | Reward: ₹${t.prize_pool} | Slots: ${t.filled_slots}/${t.max_slots}</div>
+              <div class="muted">Entry: FREE | 5/Kill • 30 Top 3 • 50 1st | Slots: ${t.filled_slots}/${t.max_slots}</div>
             </div>
             <span class="status-pill">${t.status}</span>
           </div>
@@ -185,15 +243,11 @@
             <input id="rpwd-${t.id}" type="text" placeholder="Room Password" value="${t.room_password || ""}" />
             <button class="btn-primary" onclick="saveRoom(${t.id})">Save Room</button>
           </div>
-          <div class="room-row" style="margin-top:10px;">
-            <input id="win-${t.id}" type="text" placeholder="Winner Email or Username" />
-            <button class="btn-ghost" onclick="settleMatch(${t.id})">Declare Winner</button>
+          <div style="display:flex; gap:8px; margin-top:10px;">
+            <button class="btn-ghost" style="flex:1;" onclick="togglePlayers(${t.id})">👥 View Players &amp; Award Coins (${t.filled_slots})</button>
             <button class="btn-danger" onclick="deleteTourney(${t.id})">Delete</button>
           </div>
-          <div style="margin-top:10px;">
-            <button class="btn-ghost" style="width:100%;" onclick="togglePlayers(${t.id})">👥 View Joined Players (${t.filled_slots})</button>
-            <div id="players-${t.id}" class="players-box hidden"></div>
-          </div>
+          <div id="players-${t.id}" class="players-box hidden"></div>
         </div>
       `).join("");
     }
@@ -217,18 +271,32 @@
       }
       box.innerHTML = data.players.map((p, idx) => `
         <div class="player-row">
-          <div>
-            <strong>#${idx + 1} ${p.username} • UID: ${p.game_uid}</strong>
-            <span>${p.email}</span>
+          <div class="player-top">
+            <div>
+              <strong>#${idx + 1} ${p.username} • UID: ${p.game_uid}</strong>
+              <span>${p.email}</span>
+            </div>
           </div>
-          <button class="btn-ghost" style="padding:5px 10px; font-size:0.75rem; flex-shrink:0;" onclick="pickWinner(${id}, '${p.email.replace(/'/g, "\'")}')">Pick Winner</button>
+          <div class="award-bar">
+            <input id="kills-${id}-${p.user_id}" type="number" min="0" value="0" placeholder="Kills" />
+            <select id="rank-${id}-${p.user_id}">
+              <option value="none">No Rank Bonus (0)</option>
+              <option value="top3">Top 3 (+30 Coins)</option>
+              <option value="first">1st Place (+50 Coins)</option>
+            </select>
+            <button class="btn-primary" onclick="awardCoins(${id}, ${p.user_id})">Award Coins</button>
+          </div>
         </div>
       `).join("");
     };
 
-    window.pickWinner = (tid, email) => {
-      document.getElementById(`win-${tid}`).value = email;
-      toast("Winner email filled! Tap Declare Winner.");
+    window.awardCoins = async (tournament_id, user_id) => {
+      const kills = Number(document.getElementById(`kills-${tournament_id}-${user_id}`).value || 0);
+      const rank = document.getElementById(`rank-${tournament_id}-${user_id}`).value;
+      const res = await api("/api/admin/award-coins", "POST", { tournament_id, user_id, kills, rank });
+      if (!res.ok) return toast(res.error);
+      toast(`+${res.coins_awarded} Coins awarded to ${res.username}!`);
+      loadUsers();
     };
 
     window.saveRoom = async (id) => {
@@ -238,15 +306,6 @@
       const res = await api("/api/admin/room", "POST", { tournament_id: id, room_id, room_password, status: "live" });
       if (!res.ok) return toast(res.error);
       toast("Room ID & Password saved!");
-      loadAdminData();
-    };
-
-    window.settleMatch = async (id) => {
-      const winner_phone = document.getElementById(`win-${id}`).value.trim();
-      if (!winner_phone) return toast("Enter winner's Email or Username");
-      const res = await api("/api/admin/settle", "POST", { tournament_id: id, winner_phone });
-      if (!res.ok) return toast(res.error);
-      toast(`Winner declared: ${res.winner_username} (Reward: ₹${res.winner_payout})`);
       loadAdminData();
     };
 
@@ -277,9 +336,7 @@
         title: document.getElementById("tTitle").value.trim(),
         game: document.getElementById("tGame").value,
         mode: document.getElementById("tMode").value,
-        entry_fee: 0,
-        prize_pool: Number(document.getElementById("tPool").value || 0),
-        commission_pct: 0,
+        prize_pool: 0,
         max_slots: Number(document.getElementById("tSlots").value || 48),
         starts_at: document.getElementById("tStarts").value.trim()
       };
@@ -292,6 +349,7 @@
 
     document.getElementById("userSearch").addEventListener("input", renderUsers);
     document.getElementById("refreshUsersBtn").onclick = loadUsers;
+    document.getElementById("refreshRedeemsBtn").onclick = loadRedeems;
 
     if (adminKey) loadAdminData();
   </script>

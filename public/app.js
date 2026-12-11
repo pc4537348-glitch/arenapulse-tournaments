@@ -6,6 +6,9 @@ const state = {
   user: JSON.parse(localStorage.getItem("ap_user") || "null"),
   tournaments: [],
   filter: "ALL",
+  view: "tournaments",
+  lbTab: "kills",
+  leaderboard: { top_kills: [], top_exchange: [] },
   selectedTournament: null
 };
 
@@ -33,30 +36,139 @@ function toast(msg) {
   setTimeout(() => el.classList.add("hidden"), 3200);
 }
 
+function switchView(view) {
+  state.view = view;
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === view);
+  });
+  document.getElementById("viewTournaments").classList.toggle("hidden", view !== "tournaments");
+  document.getElementById("viewShop").classList.toggle("hidden", view !== "shop");
+  document.getElementById("viewLeaderboard").classList.toggle("hidden", view !== "leaderboard");
+
+  if (view === "shop" && state.user) refreshUserProfile();
+  if (view === "leaderboard") loadLeaderboard();
+}
+
 function syncUserUI() {
   const loginBtn = document.getElementById("loginBtn");
-  const winsBadge = document.getElementById("winsBadge");
+  const coinsBadge = document.getElementById("coinsBadge");
+  const shopCoins = document.getElementById("shopCoins");
+  const profileCoins = document.getElementById("profileCoins");
   const profileWins = document.getElementById("profileWins");
-  const profileRewards = document.getElementById("profileRewards");
   const profileIdentity = document.getElementById("profileIdentity");
 
   if (state.user) {
+    const coins = state.user.winning_balance || 0;
     const wins = state.user.free_match_used || 0;
-    const rewards = state.user.winning_balance || 0;
     loginBtn.textContent = state.user.username;
-    winsBadge.textContent = `${wins} ${wins === 1 ? "Win" : "Wins"}`;
+    coinsBadge.textContent = `${coins} Coins`;
+    shopCoins.textContent = `${coins} Coins`;
+    profileCoins.textContent = String(coins);
     profileWins.textContent = String(wins);
-    profileRewards.textContent = `₹${rewards}`;
     profileIdentity.textContent = `${state.user.username} • ${state.user.phone}`;
     localStorage.setItem("ap_user", JSON.stringify(state.user));
   } else {
     loginBtn.textContent = "Login";
-    winsBadge.textContent = "0 Wins";
+    coinsBadge.textContent = "0 Coins";
+    shopCoins.textContent = "0 Coins";
+    profileCoins.textContent = "0";
     profileWins.textContent = "0";
-    profileRewards.textContent = "₹0";
     profileIdentity.textContent = "";
     localStorage.removeItem("ap_user");
   }
+}
+
+async function refreshUserProfile() {
+  if (!state.user) return;
+  try {
+    const res = await fetch(`/api/user/profile?user_id=${state.user.id}`);
+    const data = await res.json();
+    if (data.ok && data.user) {
+      state.user = data.user;
+      syncUserUI();
+      renderRedeemHistory(data.redeems || []);
+    }
+  } catch {}
+}
+
+function renderRedeemHistory(items) {
+  const box = document.getElementById("myRedeemHistory");
+  if (!items.length) {
+    box.innerHTML = `<span class="muted" style="font-size:0.8rem;">No redeem requests yet.</span>`;
+    return;
+  }
+  box.innerHTML = items.map((r) => {
+    let info = {};
+    try { info = JSON.parse(r.meta || "{}"); } catch {}
+    const status = r.tx_type === "redeem_delivered" ? "delivered" : r.tx_type === "redeem_rejected" ? "rejected" : "pending";
+    const note = info.note ? ` • ${info.note}` : "";
+    return `
+      <div class="redeem-item">
+        <div>
+          <strong>${info.item_name || "Reward"}</strong>
+          <span>${Math.abs(r.amount)} Coins • ${info.target || ""}${note}</span>
+        </div>
+        <span class="hist-pill hist-${status}">${status}</span>
+      </div>
+    `;
+  }).join("");
+}
+
+window.redeemItem = async (item_id, cost, item_name) => {
+  if (!state.user) return document.getElementById("loginModal").classList.remove("hidden");
+  const target = document.getElementById("redeemTargetInput").value.trim();
+  if (!target) return toast("Enter your Game UID or Email first!");
+  const res = await fetch("/api/redeem", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: state.user.id, item_id, target })
+  });
+  const data = await res.json();
+  if (!data.ok) return toast(data.error);
+  state.user = data.user;
+  syncUserUI();
+  renderRedeemHistory(data.redeems || []);
+  toast(`Redeemed ${item_name}! Admin will deliver soon.`);
+};
+
+async function loadLeaderboard() {
+  const box = document.getElementById("leaderboardList");
+  box.innerHTML = `<div class="t-card"><p class="muted">Loading leaderboard...</p></div>`;
+  try {
+    const res = await fetch("/api/leaderboard");
+    const data = await res.json();
+    if (data.ok) {
+      state.leaderboard.top_kills = data.top_kills || [];
+      state.leaderboard.top_exchange = data.top_exchange || [];
+    }
+  } catch {}
+  renderLeaderboard();
+}
+
+function renderLeaderboard() {
+  const box = document.getElementById("leaderboardList");
+  const rows = state.lbTab === "kills" ? state.leaderboard.top_kills : state.leaderboard.top_exchange;
+  if (!rows.length) {
+    box.innerHTML = `<div class="t-card"><p class="muted">No rankings yet. Play matches &amp; redeem coins to top the board!</p></div>`;
+    return;
+  }
+  box.innerHTML = rows.map((r, i) => {
+    const rankCls = i === 0 ? "top1" : i === 1 ? "top2" : i === 2 ? "top3" : "";
+    const val = state.lbTab === "kills" ? `${r.total_kills} Kills` : `${r.total_exchanged} 🪙`;
+    const sub = state.lbTab === "kills" ? `${r.wins || 0} Wins` : `Exchanged`;
+    return `
+      <div class="lb-row">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div class="lb-rank ${rankCls}">#${i + 1}</div>
+          <div>
+            <strong style="display:block; color:#f8fafc; font-size:0.92rem;">${r.username}</strong>
+            <span style="font-size:0.75rem; color:#94a3b8;">${sub}</span>
+          </div>
+        </div>
+        <strong style="color:#00e5ff; font-size:0.95rem;">${val}</strong>
+      </div>
+    `;
+  }).join("");
 }
 
 async function loadTournaments() {
@@ -83,7 +195,6 @@ function renderTournaments() {
 
   list.innerHTML = items.map((t) => {
     const pct = Math.min(100, Math.round((t.filled_slots / t.max_slots) * 100));
-    const prizeText = Number(t.prize_pool) > 0 ? `₹${t.prize_pool}` : "Trophy";
     return `
       <article class="t-card">
         <div class="t-top">
@@ -94,8 +205,8 @@ function renderTournaments() {
           <span class="t-fee">FREE</span>
         </div>
         <div class="t-metrics">
-          <div><span>Reward</span><strong>${prizeText}</strong></div>
-          <div><span>Format</span><strong>${t.mode}</strong></div>
+          <div><span>Per Kill</span><strong>5 🪙</strong></div>
+          <div><span>Top 3 / 1st</span><strong>30 / 50 🪙</strong></div>
           <div><span>Starts</span><strong>${t.starts_at}</strong></div>
         </div>
         <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%"></div></div>
@@ -119,7 +230,7 @@ window.openJoin = (id) => {
   const t = state.tournaments.find((x) => x.id === id);
   state.selectedTournament = t;
   document.getElementById("joinTitle").textContent = t.title;
-  document.getElementById("joinMeta").textContent = `${t.game} (${t.mode}) • Entry: FREE (₹0)`;
+  document.getElementById("joinMeta").textContent = `${t.game} (${t.mode}) • Entry: FREE (₹0) • Earn 5/Kill, 30 Top 3, 50 1st`;
   document.getElementById("joinModal").classList.remove("hidden");
 };
 
@@ -133,17 +244,30 @@ window.viewRoom = async (id) => {
   document.getElementById("roomModal").classList.remove("hidden");
 };
 
+document.querySelectorAll(".nav-btn").forEach((btn) => {
+  btn.addEventListener("click", () => switchView(btn.dataset.view));
+});
+
 document.getElementById("gameFilters").addEventListener("click", (e) => {
   if (!e.target.classList.contains("tab")) return;
-  document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll("#gameFilters .tab").forEach((b) => b.classList.remove("active"));
   e.target.classList.add("active");
   state.filter = e.target.dataset.game;
   renderTournaments();
 });
 
+document.getElementById("lbFilters").addEventListener("click", (e) => {
+  if (!e.target.classList.contains("tab")) return;
+  document.querySelectorAll("#lbFilters .tab").forEach((b) => b.classList.remove("active"));
+  e.target.classList.add("active");
+  state.lbTab = e.target.dataset.lb;
+  renderLeaderboard();
+});
+
 document.getElementById("loginBtn").onclick = () => {
   if (state.user) {
     document.getElementById("profileModal").classList.remove("hidden");
+    refreshUserProfile();
   } else {
     document.getElementById("loginModal").classList.remove("hidden");
   }
@@ -151,9 +275,12 @@ document.getElementById("loginBtn").onclick = () => {
 document.getElementById("cancelLoginBtn").onclick = () => document.getElementById("loginModal").classList.add("hidden");
 document.getElementById("profileBtn").onclick = () => {
   if (!state.user) return document.getElementById("loginModal").classList.remove("hidden");
-  document.getElementById("profileModal").classList.remove("hidden");
+  switchView("shop");
 };
-document.getElementById("closeProfileBtn").onclick = () => document.getElementById("profileModal").classList.add("hidden");
+document.getElementById("goShopBtn").onclick = () => {
+  document.getElementById("profileModal").classList.add("hidden");
+  switchView("shop");
+};
 document.getElementById("cancelJoinBtn").onclick = () => document.getElementById("joinModal").classList.add("hidden");
 document.getElementById("closeRoomBtn").onclick = () => document.getElementById("roomModal").classList.add("hidden");
 
@@ -229,3 +356,4 @@ document.getElementById("confirmJoinBtn").onclick = async () => {
 
 syncUserUI();
 loadTournaments();
+if (state.user) refreshUserProfile();
