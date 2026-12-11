@@ -1,4 +1,4 @@
-const CACHE_NAME = "arenapulse-v1";
+const CACHE_NAME = "arenapulse-v3";
 const ASSETS = [
   "/",
   "/index.html",
@@ -27,14 +27,22 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.url.includes("/api/")) {
-    return; // Always hit Cloudflare Worker live for APIs
+    return;
   }
+  // Network-first so app updates appear immediately
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.status === 200 && event.request.method === "GET") {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
 
-// Web Push Notification handler for Room ID & Password drops
 self.addEventListener("push", (event) => {
   const data = event.data ? event.data.json() : {
     title: "Match Starting in 10 Mins!",
