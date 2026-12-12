@@ -451,6 +451,20 @@ export default {
           return ok({ ok: true, filled_slots: reserveData.filled_slots, user: updatedUser });
         }
 
+        if (url.pathname === "/api/support/messages" && request.method === "GET") {
+          const uid = Number(url.searchParams.get("user_id")); if (!uid) return err("user_id required");
+          const { results } = await env.DB.prepare("SELECT id, meta, created_at FROM wallet_transactions WHERE user_id = ? AND tx_type = 'support_msg' ORDER BY id ASC LIMIT 100").bind(uid).all();
+          const messages = results.map((r) => { let m = {}; try { m = JSON.parse(r.meta || "{}"); } catch {} return { id: r.id, sender: m.sender === "admin" ? "admin" : "user", text: String(m.text || ""), ts: m.ts || 0 }; });
+          return ok({ ok: true, messages });
+        }
+        if (url.pathname === "/api/support/send" && request.method === "POST") {
+          const { user_id, text } = await request.json(); const uid = Number(user_id), clean = String(text || "").trim().slice(0, 500);
+          if (!uid || !clean) return err("user_id and text required");
+          if (!(await env.DB.prepare("SELECT id FROM users WHERE id = ?").bind(uid).first())) return err("User not found", 404);
+          const p = { sender: "user", text: clean, ts: Date.now() };
+          await env.DB.prepare("INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'support_msg', 0, ?)").bind(uid, JSON.stringify(p)).run();
+          return ok({ ok: true, message: p });
+        }
         // ---------------- ADMIN ENDPOINTS ----------------
         if (url.pathname.startsWith("/api/admin/")) {
           if (!isAdmin(request, env)) {
@@ -572,6 +586,25 @@ export default {
             return ok({ ok: true, coins_awarded: totalCoins, username: user.username });
           }
 
+          if (url.pathname === "/api/admin/support" && request.method === "GET") {
+            const { results } = await env.DB.prepare("SELECT w.id, w.user_id, w.meta, u.username, u.phone AS email FROM wallet_transactions w JOIN users u ON w.user_id = u.id WHERE w.tx_type = 'support_msg' ORDER BY w.id ASC LIMIT 500").all();
+            const map = new Map();
+            for (const r of results) {
+              let m = {}; try { m = JSON.parse(r.meta || "{}"); } catch {}
+              if (!map.has(r.user_id)) map.set(r.user_id, { user_id: r.user_id, username: r.username, email: r.email, messages: [] });
+              map.get(r.user_id).messages.push({ id: r.id, sender: m.sender === "admin" ? "admin" : "user", text: String(m.text || ""), ts: m.ts || 0 });
+            }
+            const threads = Array.from(map.values()).map((x) => { const last = x.messages[x.messages.length - 1] || {}; return { ...x, messages: x.messages.slice(-20), last_id: last.id || 0, needs_reply: last.sender === "user" }; });
+            threads.sort((a, b) => (a.needs_reply !== b.needs_reply ? (a.needs_reply ? -1 : 1) : b.last_id - a.last_id));
+            return ok({ ok: true, threads });
+          }
+          if (url.pathname === "/api/admin/support/reply" && request.method === "POST") {
+            const { user_id, text } = await request.json(); const uid = Number(user_id), clean = String(text || "").trim().slice(0, 500);
+            if (!uid || !clean) return err("user_id and text required");
+            const p = { sender: "admin", text: clean, ts: Date.now() };
+            await env.DB.prepare("INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'support_msg', 0, ?)").bind(uid, JSON.stringify(p)).run();
+            return ok({ ok: true });
+          }
           if (url.pathname === "/api/admin/redeems" && request.method === "GET") {
             const { results } = await env.DB.prepare(
               "SELECT w.id, w.user_id, w.tx_type, w.amount, w.meta, w.created_at, u.username, u.phone AS email FROM wallet_transactions w JOIN users u ON w.user_id = u.id WHERE w.tx_type IN ('redeem_pending', 'redeem_delivered', 'redeem_rejected') ORDER BY CASE WHEN w.tx_type = 'redeem_pending' THEN 0 ELSE 1 END, w.id DESC LIMIT 100"

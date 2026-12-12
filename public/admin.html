@@ -165,7 +165,7 @@
 
       <section class="panel-box">
         <div class="admin-head">
-          <h3>👥 Registered Players (<span id="userCount">0</span>)</h3>
+          <h3>💬 Player Support Chat (<span id="supportCount">0</span>)</h3><button id="refreshSupportBtn" class="btn-ghost" style="padding:5px 10px;font-size:.78rem;">Refresh</button></div><div id="supportThreads" style="display:flex;flex-direction:column;gap:10px;"></div></section><section class="panel-box"><div class="admin-head"><h3>👥 Registered Players (<span id="userCount">0</span>)</h3>
           <button id="refreshUsersBtn" class="btn-ghost" style="padding:5px 10px; font-size:0.78rem;">Refresh</button>
         </div>
         <input id="userSearch" type="text" placeholder="Search by gamer tag or email..." />
@@ -214,6 +214,7 @@
       renderAdminTournaments(data.tournaments || []);
       loadUsers();
       loadRedeems();
+      loadSupportThreads();
       loadAdminShop();
       loadAdminPrizeRules();
       loadAdminAds();
@@ -556,6 +557,14 @@
       toast("Ads & Sponsor settings saved!");
     };
 
+    const esc = (s) => String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    async function loadSupportThreads(){
+      const d = await api("/api/admin/support"); if(!d.ok) return;
+      const th = d.threads || []; document.getElementById("supportCount").textContent = String(th.filter(t=>t.needs_reply).length);
+      document.getElementById("supportThreads").innerHTML = th.length ? th.map(t => `<div class="player-row"><div class="player-top"><div><strong>${esc(t.username)} (#${t.user_id})</strong><span>${esc(t.email)}</span></div><span class="status-pill">${t.needs_reply?"WAITING REPLY":"REPLIED"}</span></div><div style="display:flex;flex-direction:column;gap:4px;padding:6px;background:rgba(15,23,42,.65);border-radius:8px;max-height:160px;overflow-y:auto;">${(t.messages||[]).slice(-8).map(m=>`<div style="font-size:.8rem;align-self:${m.sender==="admin"?"flex-end":"flex-start"};"><b>${m.sender==="admin"?"Admin":esc(t.username)}:</b> ${esc(m.text)}</div>`).join("")}</div><div class="award-bar" style="grid-template-columns:1fr auto;"><input id="sreply-${t.user_id}" type="text" placeholder="Reply..." /><button class="btn-primary" onclick="sendAdminReply(${t.user_id})">Reply</button></div></div>`).join("") : `<p class="muted">No support messages yet.</p>`;
+    }
+    window.sendAdminReply = async (uid) => { const text = (document.getElementById(`sreply-${uid}`)?.value||"").trim(); if(!text) return; const r = await api("/api/admin/support/reply","POST",{user_id:uid,text}); if(!r.ok) return toast(r.error); toast("Reply sent!"); loadSupportThreads(); };
+    document.getElementById("refreshSupportBtn").onclick = loadSupportThreads;
     if (adminKey) loadAdminData();
   </script>
 </body>
