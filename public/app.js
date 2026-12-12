@@ -588,14 +588,21 @@ loadTournaments();
 loadShop();
 if (state.user) refreshUserProfile();
 
-if (urlRef && !state.user && !window.matchMedia("(display-mode: standalone)").matches) {
-  const c = urlRef.trim().toUpperCase();
-  document.getElementById("refDlCode").textContent = c;
-  document.getElementById("refDlModal").classList.remove("hidden");
+
+(function(){
+  const c = (new URLSearchParams(location.search).get("ref") || "").trim().toUpperCase();
+  if (!c || state.user) return;
+  localStorage.setItem("ap_pending_ref", c);
+  const ri = document.getElementById("refCodeInput"); if (ri) ri.value = c;
+  if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return;
+  const m = document.getElementById("refDlModal"), codeEl = document.getElementById("refDlCode");
+  if (!m || !codeEl) return;
+  codeEl.textContent = c;
+  m.classList.remove("hidden");
   document.getElementById("refDlBtn").onclick = () => {
     navigator.clipboard?.writeText(c).catch(() => {});
     toast("Code " + c + " copied! Install APK & paste at Login.");
-    window.location.href = "/ArenaPulse.apk";
+    location.href = "/ArenaPulse.apk";
   };
-  document.getElementById("refWebBtn").onclick = () => document.getElementById("refDlModal").classList.add("hidden");
-}
+  document.getElementById("refWebBtn").onclick = () => m.classList.add("hidden");
+})();
