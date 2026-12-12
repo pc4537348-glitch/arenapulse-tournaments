@@ -443,9 +443,94 @@ document.getElementById("checkinBtn").onclick = async () => {
   toast(`+${data.coins_earned} Daily Check-In Coins! Streak: ${data.checkin_streak} Day(s)`);
 };
 
+let activeAdsConfig = null;
+
+async function loadAds() {
+  try {
+    const res = await fetch("/api/ads");
+    const data = await res.json();
+    if (!data.ok || !data.ads || !data.ads.enabled) return;
+    const ads = data.ads;
+    activeAdsConfig = ads;
+
+    if (ads.reward_url) {
+      document.getElementById("watchAdBar").classList.remove("hidden");
+      document.getElementById("watchAdBtn").textContent = `Watch +${ads.reward_coins || 2} 🪙`;
+      document.getElementById("watchAdSub").textContent = `Tap to view & earn +${ads.reward_coins || 2} Coins (up to ${ads.daily_ad_limit || 5}/day)`;
+    }
+
+    const slot = document.getElementById("adSlot");
+    if (ads.ad_html) {
+      slot.classList.remove("hidden");
+      slot.innerHTML = ads.ad_html;
+      slot.querySelectorAll("script").forEach((oldScript) => {
+        const s = document.createElement("script");
+        Array.from(oldScript.attributes).forEach((a) => s.setAttribute(a.name, a.value));
+        s.text = oldScript.text;
+        oldScript.parentNode.replaceChild(s, oldScript);
+      });
+    } else if (ads.sponsor_title && ads.sponsor_link) {
+      slot.classList.remove("hidden");
+      slot.innerHTML = `
+        <a class="sponsor-card" href="${ads.sponsor_link}" target="_blank" rel="noopener">
+          <div style="display:flex; align-items:center; gap:10px;">
+            ${ads.sponsor_img ? `<img src="${ads.sponsor_img}" alt="Sponsor" style="width:44px; height:44px; border-radius:10px; object-fit:cover;" />` : `<span>📢</span>`}
+            <div>
+              <span style="font-size:0.68rem; color:#94a3b8; text-transform:uppercase;">Sponsored</span>
+              <strong style="display:block; font-size:0.88rem;">${ads.sponsor_title}</strong>
+            </div>
+          </div>
+          <span class="btn-ghost" style="padding:6px 10px; font-size:0.78rem;">Visit →</span>
+        </a>
+      `;
+    }
+  } catch {}
+}
+
+document.getElementById("watchAdBtn").onclick = () => {
+  if (!state.user) return document.getElementById("loginModal").classList.remove("hidden");
+  if (!activeAdsConfig || !activeAdsConfig.reward_url) return;
+  window.open(activeAdsConfig.reward_url, "_blank", "noopener");
+  const btn = document.getElementById("watchAdBtn");
+  btn.disabled = true;
+  btn.textContent = "Verifying...";
+  setTimeout(async () => {
+    const res = await fetch("/api/ads/reward", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: state.user.id })
+    });
+    const data = await res.json();
+    btn.disabled = false;
+    btn.textContent = `Watch +${activeAdsConfig.reward_coins || 2} 🪙`;
+    if (!data.ok) return toast(data.error);
+    state.user = data.user;
+    syncUserUI();
+    toast(`+${data.coins_earned} Bonus Coins! (${data.remaining} left today)`);
+  }, 4000);
+};
+
+window.openPolicy = (type) => {
+  const t = document.getElementById("policyTitle");
+  const b = document.getElementById("policyBody");
+  if (type === "privacy") {
+    t.textContent = "Privacy Policy";
+    b.textContent = "ArenaPulse uses Google Sign-In solely to authenticate players and track tournament registrations, ArenaCoins, and reward redemptions. Third-party ad networks (such as Google AdSense or ad partners) may use cookies to serve relevant ads.";
+  } else if (type === "terms") {
+    t.textContent = "Terms of Use";
+    b.textContent = "All tournaments on ArenaPulse are 100% free to enter (₹0). Players must use their genuine In-Game UID and follow fair-play rules. Cheating or multiple accounts result in disqualification.";
+  } else {
+    t.textContent = "Contact Us";
+    b.textContent = "For tournament support, reward inquiries, or sponsorship/advertising partnerships, contact the ArenaPulse admin team via our official support channels.";
+  }
+  document.getElementById("policyModal").classList.remove("hidden");
+};
+document.getElementById("closePolicyBtn").onclick = () => document.getElementById("policyModal").classList.add("hidden");
+
 syncUserUI();
 syncCheckinUI();
 loadPrizeRules();
+loadAds();
 loadTournaments();
 loadShop();
 if (state.user) refreshUserProfile();

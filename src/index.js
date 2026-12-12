@@ -14,6 +14,30 @@ function getIstDateStr(offsetDays = 0) {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+const DEFAULT_ADS_CONFIG = {
+  enabled: false,
+  sponsor_title: "",
+  sponsor_link: "",
+  sponsor_img: "",
+  ad_html: "",
+  reward_url: "",
+  reward_coins: 2,
+  daily_ad_limit: 5
+};
+
+async function getAdsConfig(env) {
+  const row = await env.DB.prepare(
+    "SELECT meta FROM wallet_transactions WHERE user_id = 0 AND tx_type = 'ads_config' ORDER BY id DESC LIMIT 1"
+  ).first();
+  if (row && row.meta) {
+    try {
+      const p = JSON.parse(row.meta);
+      if (p && typeof p === "object") return { ...DEFAULT_ADS_CONFIG, ...p };
+    } catch {}
+  }
+  return DEFAULT_ADS_CONFIG;
+}
+
 const DEFAULT_PRIZE_RULES = {
   per_kill: 1,
   top_label: "Top 5",
@@ -177,6 +201,43 @@ export default {
             user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(accountKey).first();
           }
           return ok({ ok: true, user });
+        }
+
+        if (url.pathname === "/api/ads" && request.method === "GET") {
+          const ads = await getAdsConfig(env);
+          return ok({ ok: true, ads });
+        }
+
+        if (url.pathname === "/api/ads/reward" && request.method === "POST") {
+          const { user_id } = await request.json();
+          const uid = Number(user_id);
+          if (!uid) return err("user_id required");
+
+          const ads = await getAdsConfig(env);
+          if (!ads.enabled || !ads.reward_url) return err("Rewarded ads not active");
+
+          const today = getIstDateStr(0);
+          const { results: todayRows } = await env.DB.prepare(
+            "SELECT meta FROM wallet_transactions WHERE user_id = ? AND tx_type = 'ad_reward'"
+          ).bind(uid).all();
+          const todayCount = (todayRows || []).filter((r) => {
+            try { return JSON.parse(r.meta || "{}").date === today; } catch { return false; }
+          }).length;
+
+          const limit = Math.max(1, Number(ads.daily_ad_limit || 5));
+          if (todayCount >= limit) {
+            return err(`Daily ad limit (${limit}/day) reached. Try tomorrow!`);
+          }
+
+          const coins = Math.max(1, Number(ads.reward_coins || 2));
+          await env.DB.prepare("UPDATE users SET winning_balance = winning_balance + ? WHERE id = ?")
+            .bind(coins, uid).run();
+          await env.DB.prepare(
+            "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'ad_reward', ?, ?)"
+          ).bind(uid, coins, JSON.stringify({ date: today, coins })).run();
+
+          const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(uid).first();
+          return ok({ ok: true, user, coins_earned: coins, remaining: limit - todayCount - 1 });
         }
 
         if (url.pathname === "/api/prize-rules" && request.method === "GET") {
@@ -364,6 +425,29 @@ export default {
         if (url.pathname.startsWith("/api/admin/")) {
           if (!isAdmin(request, env)) {
             return err("Unauthorized: Invalid or missing Admin Secret Key", 401);
+          }
+
+          if (url.pathname === "/api/admin/ads" && request.method === "GET") {
+            const ads = await getAdsConfig(env);
+            return ok({ ok: true, ads });
+          }
+
+          if (url.pathname === "/api/admin/ads" && request.method === "POST") {
+            const body = await request.json();
+            const ads = {
+              enabled: Boolean(body.enabled),
+              sponsor_title: String(body.sponsor_title || "").trim(),
+              sponsor_link: String(body.sponsor_link || "").trim(),
+              sponsor_img: String(body.sponsor_img || "").trim(),
+              ad_html: String(body.ad_html || "").trim(),
+              reward_url: String(body.reward_url || "").trim(),
+              reward_coins: Math.max(1, Math.floor(Number(body.reward_coins || 2))),
+              daily_ad_limit: Math.max(1, Math.floor(Number(body.daily_ad_limit || 5)))
+            };
+            await env.DB.prepare(
+              "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (0, 'ads_config', 0, ?)"
+            ).bind(JSON.stringify(ads)).run();
+            return ok({ ok: true, ads, message: "Ads & Sponsor settings saved!" });
           }
 
           if (url.pathname === "/api/admin/prize-rules" && request.method === "GET") {

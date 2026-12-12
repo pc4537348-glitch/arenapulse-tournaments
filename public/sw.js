@@ -1,4 +1,4 @@
-const CACHE_NAME = "arenapulse-v11";
+const CACHE_NAME = "arenapulse-v12";
 const ASSETS = [
   "/",
   "/index.html",

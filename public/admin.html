@@ -112,6 +112,36 @@
 
       <section class="panel-box">
         <div class="admin-head">
+          <h3>📢 Ads &amp; Sponsor Revenue</h3>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:#cbd5e1;">
+            <input id="adsEnabled" type="checkbox" style="width:auto;" /> Enable Ads
+          </label>
+        </div>
+        <label class="muted">1. Rewarded Ad Link (Adsterra / Monetag Direct Link)</label>
+        <input id="adsRewardUrl" type="text" placeholder="https://your-ad-network-direct-link..." />
+        <div class="grid-2">
+          <div>
+            <label class="muted">Coins Per Ad</label>
+            <input id="adsRewardCoins" type="number" min="1" value="2" />
+          </div>
+          <div>
+            <label class="muted">Max Ads / Day</label>
+            <input id="adsDailyLimit" type="number" min="1" value="5" />
+          </div>
+        </div>
+        <label class="muted">2. Direct Sponsor Banner (Optional)</label>
+        <input id="adsSponsorTitle" type="text" placeholder="e.g. Best Gaming Triggers ₹149 - Buy Now" />
+        <div class="grid-2">
+          <input id="adsSponsorLink" type="text" placeholder="Sponsor URL (https://...)" />
+          <input id="adsSponsorImg" type="text" placeholder="Banner Image URL (Optional)" />
+        </div>
+        <label class="muted">3. AdSense / Banner Ad HTML Code (Optional)</label>
+        <textarea id="adsHtml" rows="3" placeholder="Paste Google AdSense / Adsterra banner HTML or script here..."></textarea>
+        <button id="saveAdsBtn" class="btn-primary">Save Ads Settings</button>
+      </section>
+
+      <section class="panel-box">
+        <div class="admin-head">
           <h3>🛒 Edit Redeem Shop Prices &amp; Items</h3>
           <button id="addShopItemBtn" class="btn-ghost" style="padding:5px 10px; font-size:0.78rem;">+ Add Item</button>
         </div>
@@ -180,6 +210,7 @@
       loadRedeems();
       loadAdminShop();
       loadAdminPrizeRules();
+      loadAdminAds();
     }
 
     async function loadRedeems() {
@@ -485,6 +516,36 @@
       if (!res.ok) return toast(res.error);
       prizeRules = res.rules;
       toast("Match Prize Rules saved!");
+    };
+
+    async function loadAdminAds() {
+      const data = await api("/api/admin/ads");
+      if (!data.ok || !data.ads) return;
+      const a = data.ads;
+      document.getElementById("adsEnabled").checked = Boolean(a.enabled);
+      document.getElementById("adsRewardUrl").value = a.reward_url || "";
+      document.getElementById("adsRewardCoins").value = a.reward_coins || 2;
+      document.getElementById("adsDailyLimit").value = a.daily_ad_limit || 5;
+      document.getElementById("adsSponsorTitle").value = a.sponsor_title || "";
+      document.getElementById("adsSponsorLink").value = a.sponsor_link || "";
+      document.getElementById("adsSponsorImg").value = a.sponsor_img || "";
+      document.getElementById("adsHtml").value = a.ad_html || "";
+    }
+
+    document.getElementById("saveAdsBtn").onclick = async () => {
+      const payload = {
+        enabled: document.getElementById("adsEnabled").checked,
+        reward_url: document.getElementById("adsRewardUrl").value.trim(),
+        reward_coins: Number(document.getElementById("adsRewardCoins").value || 2),
+        daily_ad_limit: Number(document.getElementById("adsDailyLimit").value || 5),
+        sponsor_title: document.getElementById("adsSponsorTitle").value.trim(),
+        sponsor_link: document.getElementById("adsSponsorLink").value.trim(),
+        sponsor_img: document.getElementById("adsSponsorImg").value.trim(),
+        ad_html: document.getElementById("adsHtml").value.trim()
+      };
+      const res = await api("/api/admin/ads", "POST", payload);
+      if (!res.ok) return toast(res.error);
+      toast("Ads & Sponsor settings saved!");
     };
 
     if (adminKey) loadAdminData();
