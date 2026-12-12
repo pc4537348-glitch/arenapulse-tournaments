@@ -562,6 +562,23 @@ document.getElementById("referShareBtn").onclick = async () => {
   window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
 };
 
+const escH = (s) => String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+let spTimer = null;
+async function loadSupportMessages(){
+  if(!state.user) return;
+  const r = await (await fetch(`/api/support/messages?user_id=${state.user.id}`)).json();
+  if(!r.ok) return;
+  const box = document.getElementById("supportMessages"), ms = r.messages || [];
+  box.innerHTML = ms.length ? ms.map(m => `<div class="chat-msg ${m.sender==="admin"?"admin":"user"}">${escH(m.text)}<span class="chat-meta">${m.sender==="admin"?"Admin":"You"}</span></div>`).join("") : `<p class="muted" style="margin:auto;">No messages yet. Say hi!</p>`;
+  box.scrollTop = box.scrollHeight;
+}
+document.getElementById("supportFab").onclick = () => { if(!state.user) return document.getElementById("loginModal").classList.remove("hidden"); document.getElementById("supportModal").classList.remove("hidden"); loadSupportMessages(); clearInterval(spTimer); spTimer = setInterval(loadSupportMessages, 8000); };
+document.getElementById("closeSupportBtn").onclick = () => { document.getElementById("supportModal").classList.add("hidden"); clearInterval(spTimer); };
+document.getElementById("sendSupportBtn").onclick = async () => {
+  const inp = document.getElementById("supportInput"), text = inp.value.trim(); if(!text || !state.user) return;
+  const r = await (await fetch("/api/support/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:state.user.id,text})})).json();
+  if(!r.ok) return toast(r.error); inp.value = ""; loadSupportMessages();
+};
 syncUserUI();
 syncCheckinUI();
 syncReferUI();

@@ -31,6 +31,13 @@
     .lb-rank.top1 { background: rgba(250,204,21,0.2); color: #facc15; }
     .lb-rank.top2 { background: rgba(203,213,225,0.2); color: #e2e8f0; }
     .lb-rank.top3 { background: rgba(251,146,60,0.2); color: #fb923c; }
+    .chat-fab{position:fixed;right:16px;bottom:18px;z-index:90;padding:11px 16px;border-radius:999px;border:1px solid rgba(0,229,255,.45);background:linear-gradient(135deg,#0ea5e9,#2563eb);color:#fff;font-weight:800;font-size:.86rem;cursor:pointer}
+    .chat-box{max-height:54vh;min-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:12px;background:rgba(15,23,42,.75);border:1px solid rgba(255,255,255,.08);margin:10px 0}
+    .chat-msg{max-width:82%;padding:8px 12px;border-radius:12px;font-size:.86rem;word-break:break-word}
+    .chat-msg.user{align-self:flex-end;background:rgba(0,229,255,.18);border:1px solid rgba(0,229,255,.35);color:#f8fafc}
+    .chat-msg.admin{align-self:flex-start;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#e2e8f0}
+    .chat-meta{display:block;font-size:.68rem;color:#94a3b8;margin-top:3px}
+    .chat-input-row{display:flex;gap:8px}.chat-input-row input{flex:1;margin:0}
   </style>
 </head>
 <body>
@@ -220,6 +227,8 @@
     </div>
   </div>
 
+  <button id="supportFab" class="chat-fab">💬 Support</button>
+  <div id="supportModal" class="modal hidden"><div class="modal-box"><div style="display:flex;justify-content:space-between;align-items:center;"><h3 style="margin:0;">💬 Live Support</h3><button id="closeSupportBtn" class="btn-ghost" style="padding:5px 10px;font-size:.78rem;">Close</button></div><div id="supportMessages" class="chat-box"></div><div class="chat-input-row"><input id="supportInput" type="text" maxlength="500" placeholder="Type your message..." /><button id="sendSupportBtn" class="btn-primary" style="padding:10px 14px;">Send</button></div></div></div>
   <div id="toast" class="toast hidden"></div>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
