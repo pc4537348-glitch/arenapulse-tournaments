@@ -9,7 +9,7 @@ const state = {
   view: "tournaments",
   lbTab: "kills",
   leaderboard: { top_kills: [], top_exchange: [] },
-  prizeRules: { per_kill: 1, top_label: "Top 5", top_coins: 10, first_coins: 30, daily_checkin: 5 },
+  prizeRules: { per_kill: 1, top_label: "Top 5", top_coins: 10, first_coins: 30, daily_checkin: 5, referral_coins: 10 },
   checkedInToday: false,
   checkinStreak: 0,
   selectedTournament: null
@@ -30,6 +30,13 @@ if (hasFirebase && window.firebase) {
       });
     }
   }).catch(() => {});
+}
+
+const urlRef = new URLSearchParams(window.location.search).get("ref");
+if (urlRef) localStorage.setItem("ap_pending_ref", urlRef.trim().toUpperCase());
+const refInputEl = document.getElementById("refCodeInput");
+if (refInputEl && localStorage.getItem("ap_pending_ref")) {
+  refInputEl.value = localStorage.getItem("ap_pending_ref");
 }
 
 function toast(msg) {
@@ -93,6 +100,7 @@ async function refreshUserProfile() {
       if (data.daily_checkin_coins) state.prizeRules.daily_checkin = data.daily_checkin_coins;
       syncUserUI();
       syncCheckinUI();
+      syncReferUI();
       renderRedeemHistory(data.redeems || []);
     }
   } catch {}
@@ -310,7 +318,8 @@ async function completeGoogleLogin(email, displayName, firebase_id_token) {
       email,
       username: customTag || displayName,
       device_fp: fp,
-      firebase_id_token
+      firebase_id_token,
+      ref_code: (document.getElementById("refCodeInput")?.value || localStorage.getItem("ap_pending_ref") || "").trim()
     })
   });
   const data = await res.json();
@@ -319,7 +328,9 @@ async function completeGoogleLogin(email, displayName, firebase_id_token) {
   syncUserUI();
   renderTournaments();
   document.getElementById("loginModal").classList.add("hidden");
-  toast("Signed in with Google!");
+  localStorage.removeItem("ap_pending_ref");
+  syncReferUI();
+  toast(data.referral_bonus ? `Signed in! +${data.referral_bonus} Referral Coins added!` : "Signed in with Google!");
 }
 
 document.getElementById("googleSignInBtn").onclick = async () => {
@@ -527,8 +538,33 @@ window.openPolicy = (type) => {
 };
 document.getElementById("closePolicyBtn").onclick = () => document.getElementById("policyModal").classList.add("hidden");
 
+function syncReferUI() {
+  const lbl = document.getElementById("referCoinsLbl");
+  const sub = document.getElementById("referSub");
+  const rc = state.prizeRules.referral_coins || 10;
+  if (lbl) lbl.textContent = `+${rc} 🪙`;
+  if (sub) {
+    sub.textContent = state.user
+      ? `Your Code: AP${state.user.id} • Invite & both earn +${rc} 🪙`
+      : `Invite friends & both earn +${rc} ArenaCoins!`;
+  }
+}
+
+document.getElementById("referShareBtn").onclick = async () => {
+  if (!state.user) return document.getElementById("loginModal").classList.remove("hidden");
+  const code = `AP${state.user.id}`;
+  const rc = state.prizeRules.referral_coins || 10;
+  const link = `${window.location.origin}/?ref=${code}`;
+  const msg = `Join free Free Fire & BGMI tournaments on ArenaPulse! Use my code ${code} to get +${rc} bonus ArenaCoins: ${link}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: "ArenaPulse Free Tournaments", text: msg, url: link }); return; } catch {}
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+};
+
 syncUserUI();
 syncCheckinUI();
+syncReferUI();
 loadPrizeRules();
 loadAds();
 loadTournaments();

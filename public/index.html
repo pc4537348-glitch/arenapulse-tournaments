@@ -79,6 +79,14 @@
       <button id="watchAdBtn" class="btn-primary" style="padding:8px 14px; font-size:0.82rem; flex-shrink:0;">Watch +2 🪙</button>
     </section>
 
+    <section id="referBar" class="checkin-bar" style="background:linear-gradient(135deg, rgba(16,185,129,0.14), rgba(0,229,255,0.08)); border-color:rgba(16,185,129,0.3);">
+      <div>
+        <strong style="display:block; font-size:0.92rem; color:#f8fafc;">🤝 Refer &amp; Earn <span id="referCoinsLbl">+10 🪙</span></strong>
+        <span id="referSub" style="font-size:0.78rem; color:#cbd5e1;">Invite friends &amp; both get bonus ArenaCoins!</span>
+      </div>
+      <button id="referShareBtn" class="btn-primary" style="padding:8px 14px; font-size:0.82rem; flex-shrink:0;">Invite</button>
+    </section>
+
     <div id="adSlot" class="ad-box hidden"></div>
 
     <nav class="main-nav">
@@ -179,6 +187,8 @@
       <p class="muted">Sign in with Google to join ₹0 tournaments, earn ArenaCoins &amp; redeem rewards.</p>
       <label>Gamer Tag (Optional)</label>
       <input id="usernameInput" type="text" placeholder="e.g. ShadowSlayer" />
+      <label>Invite Code (Optional)</label>
+      <input id="refCodeInput" type="text" placeholder="e.g. AP12" />
       <button id="googleSignInBtn" class="btn-primary" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:12px;">
         <span>Continue with Google</span>
       </button>

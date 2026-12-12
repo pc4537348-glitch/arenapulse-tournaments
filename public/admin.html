@@ -103,9 +103,15 @@
             <input id="pTopCoins" type="number" min="0" value="10" />
           </div>
         </div>
-        <div>
-          <label class="muted">Daily Check-In Coins</label>
-          <input id="pDaily" type="number" min="1" value="5" />
+        <div class="grid-2">
+          <div>
+            <label class="muted">Daily Check-In Coins</label>
+            <input id="pDaily" type="number" min="1" value="5" />
+          </div>
+          <div>
+            <label class="muted">Refer &amp; Earn Coins</label>
+            <input id="pRefCoins" type="number" min="1" value="10" />
+          </div>
         </div>
         <button id="savePrizeBtn" class="btn-primary">Save Prize Rules</button>
       </section>
@@ -502,6 +508,7 @@
       document.getElementById("pTopCoins").value = prizeRules.top_coins;
       document.getElementById("pFirst").value = prizeRules.first_coins;
       document.getElementById("pDaily").value = prizeRules.daily_checkin || 5;
+      document.getElementById("pRefCoins").value = prizeRules.referral_coins || 10;
     }
 
     document.getElementById("savePrizeBtn").onclick = async () => {
@@ -510,7 +517,8 @@
         top_label: document.getElementById("pTopLbl").value.trim() || "Top 5",
         top_coins: Number(document.getElementById("pTopCoins").value || 0),
         first_coins: Number(document.getElementById("pFirst").value || 0),
-        daily_checkin: Number(document.getElementById("pDaily").value || 5)
+        daily_checkin: Number(document.getElementById("pDaily").value || 5),
+        referral_coins: Number(document.getElementById("pRefCoins").value || 10)
       };
       const res = await api("/api/admin/prize-rules", "POST", payload);
       if (!res.ok) return toast(res.error);

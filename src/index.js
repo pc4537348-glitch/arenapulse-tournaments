@@ -43,7 +43,8 @@ const DEFAULT_PRIZE_RULES = {
   top_label: "Top 5",
   top_coins: 10,
   first_coins: 30,
-  daily_checkin: 5
+  daily_checkin: 5,
+  referral_coins: 10
 };
 
 async function getPrizeRules(env) {
@@ -178,7 +179,7 @@ export default {
         }
 
         if (url.pathname === "/api/auth/login" && request.method === "POST") {
-          const { email, phone, username, device_fp, firebase_id_token } = await request.json();
+          const { email, phone, username, device_fp, firebase_id_token, ref_code } = await request.json();
           let accountKey = (email || phone || "").trim().toLowerCase();
           let displayName = (username || "").trim();
 
@@ -192,6 +193,7 @@ export default {
           }
 
           let user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(accountKey).first();
+          let referral_bonus = 0;
           if (!user) {
             const fallbackName = displayName || accountKey.split("@")[0] || "Player";
             await env.DB.prepare(
@@ -199,8 +201,36 @@ export default {
             ).bind(accountKey, fallbackName, device_fp || "").run();
 
             user = await env.DB.prepare("SELECT * FROM users WHERE phone = ?").bind(accountKey).first();
+
+            const cleanRef = String(ref_code || "").trim().toUpperCase();
+            const match = cleanRef.match(/^AP(\d+)$/);
+            if (match && user) {
+              const referrerId = Number(match[1]);
+              if (referrerId && referrerId !== user.id) {
+                const referrer = await env.DB.prepare("SELECT id FROM users WHERE id = ?").bind(referrerId).first();
+                const fpDup = device_fp
+                  ? await env.DB.prepare("SELECT id FROM users WHERE device_fp = ? AND id != ?").bind(device_fp, user.id).first()
+                  : null;
+                if (referrer && !fpDup) {
+                  const rules = await getPrizeRules(env);
+                  const bonus = Math.max(1, Number(rules.referral_coins || 10));
+                  await env.DB.prepare("UPDATE users SET winning_balance = winning_balance + ? WHERE id = ?")
+                    .bind(bonus, user.id).run();
+                  await env.DB.prepare("UPDATE users SET winning_balance = winning_balance + ? WHERE id = ?")
+                    .bind(bonus, referrer.id).run();
+                  await env.DB.prepare(
+                    "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'referral_bonus', ?, ?)"
+                  ).bind(user.id, bonus, `Joined via AP${referrer.id}`).run();
+                  await env.DB.prepare(
+                    "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (?, 'referral_bonus', ?, ?)"
+                  ).bind(referrer.id, bonus, `Referred user #${user.id}`).run();
+                  referral_bonus = bonus;
+                  user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
+                }
+              }
+            }
           }
-          return ok({ ok: true, user });
+          return ok({ ok: true, user, referral_bonus });
         }
 
         if (url.pathname === "/api/ads" && request.method === "GET") {
@@ -456,13 +486,14 @@ export default {
           }
 
           if (url.pathname === "/api/admin/prize-rules" && request.method === "POST") {
-            const { per_kill, top_label, top_coins, first_coins, daily_checkin } = await request.json();
+            const { per_kill, top_label, top_coins, first_coins, daily_checkin, referral_coins } = await request.json();
             const rules = {
               per_kill: Math.max(0, Math.floor(Number(per_kill ?? 1))),
               top_label: String(top_label || "Top 5").trim() || "Top 5",
               top_coins: Math.max(0, Math.floor(Number(top_coins ?? 10))),
               first_coins: Math.max(0, Math.floor(Number(first_coins ?? 30))),
-              daily_checkin: Math.max(1, Math.floor(Number(daily_checkin ?? 5)))
+              daily_checkin: Math.max(1, Math.floor(Number(daily_checkin ?? 5))),
+              referral_coins: Math.max(1, Math.floor(Number(referral_coins ?? 10)))
             };
             await env.DB.prepare(
               "INSERT INTO wallet_transactions (user_id, tx_type, amount, meta) VALUES (0, 'prize_config', 0, ?)"
