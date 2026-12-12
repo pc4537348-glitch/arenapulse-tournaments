@@ -587,3 +587,15 @@ loadAds();
 loadTournaments();
 loadShop();
 if (state.user) refreshUserProfile();
+
+if (urlRef && !state.user && !window.matchMedia("(display-mode: standalone)").matches) {
+  const c = urlRef.trim().toUpperCase();
+  document.getElementById("refDlCode").textContent = c;
+  document.getElementById("refDlModal").classList.remove("hidden");
+  document.getElementById("refDlBtn").onclick = () => {
+    navigator.clipboard?.writeText(c).catch(() => {});
+    toast("Code " + c + " copied! Install APK & paste at Login.");
+    window.location.href = "/ArenaPulse.apk";
+  };
+  document.getElementById("refWebBtn").onclick = () => document.getElementById("refDlModal").classList.add("hidden");
+}
